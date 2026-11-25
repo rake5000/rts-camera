@@ -1,0 +1,106 @@
+#ifndef DK2_RTS_MATH_H
+#define DK2_RTS_MATH_H
+#include <math.h>
+#include <stdbool.h>
+#define RTS_MIN_DISTANCE 3.0f
+#define RTS_TILT_NEAR_DISTANCE 15.0f
+#define RTS_MAX_DISTANCE 180.0f
+#define RTS_FOV 45.0f
+static inline float rts_clamp_zoom(float d){return fminf(RTS_MAX_DISTANCE,fmaxf(RTS_MIN_DISTANCE,d));}
+static inline float rts_wrap(float a){a=fmodf(a+180,360);if(a<0)a+=360;return a-180;}
+static inline float rts_pitch(float distance){
+    float t=logf(fmaxf(RTS_TILT_NEAR_DISTANCE,rts_clamp_zoom(distance))/RTS_TILT_NEAR_DISTANCE)/logf(RTS_MAX_DISTANCE/RTS_TILT_NEAR_DISTANCE);
+    t=t*t*(3-2*t);return -(75+10*t);
+}
+// Exact integration of exponentially eased velocity keeps travel independent
+// of frame rate, including the short acceleration and release tails.
+static inline float rts_pan_step_rate(float *velocity,float target,float dt,float rate){
+    if(dt<=0)return 0;
+    float decay=expf(-rate*dt),difference=*velocity-target;
+    float travel=target*dt+difference*(1-decay)/rate;
+    *velocity=target+difference*decay;
+    return travel;
+}
+static inline float rts_pan_step(float *velocity,float target,float dt){
+    return rts_pan_step_rate(velocity,target,dt,22);
+}
+static inline float rts_ease(float a,float b,float dt){return a+(b-a)*(1-expf(-12*dt));}
+static inline float rts_ease_yaw(float a,float b,float dt){return rts_wrap(a+rts_wrap(b-a)*(1-expf(-12*dt)));}
+// Retargeted turns use a cubic with the incoming speed and zero exit speed.
+static inline float rts_turn_travel(float delta,float duration,float initial_speed,
+    float t,float *speed){
+    float remaining=1-t;
+    if(initial_speed!=0){
+        *speed=delta/duration*6*t*remaining+initial_speed*remaining*(1-3*t);
+        return delta*t*t*(3-2*t)+initial_speed*duration*t*remaining*remaining;
+    }
+    float blend=t*t*t*(t*(6*t-15)+10);
+    *speed=delta/duration*30*t*t*remaining*remaining;
+    return delta*blend;
+}
+static inline float rts_boosted_turn_duration(float delta,float initial_speed,float base_duration){
+    // The single-turn quintic peaks at 1.875 times its average speed.
+    float speed=fabsf(initial_speed);
+    float peak=fmaxf(speed,2.0f*1.875f*45.0f/base_duration);
+    if(speed==0)return 1.875f*fabsf(delta)/peak;
+
+    // For the retargeted cubic, v(t) = (1-t)*(speed + slope*t).
+    // Solve for the slope whose maximum velocity is the requested peak.
+    float slope=2*peak-speed+2*sqrtf(peak*(peak-speed));
+    return 6*fabsf(delta)/(slope+3*speed);
+}
+static inline float rts_clamp_pitch(float pitch){return fminf(-25,fmaxf(-90,pitch));}
+// Adopt the rendered native eye and backward view axis without changing framing.
+static inline bool rts_adopt_pose(const float eye[3],const float back[3],float fallback_yaw,
+    float *x,float *z,float *heading,float *distance,float *pitch){
+    for(int i=0;i<3;++i)if(!isfinite(eye[i])||!isfinite(back[i]))return false;
+    float length=sqrtf(back[0]*back[0]+back[1]*back[1]+back[2]*back[2]);
+    if(!isfinite(length)||length<0.001f||eye[1]<=0||back[1]/length<0.05f)return false;
+    *pitch=-asinf(fminf(1,back[1]/length))*57.29577951308232f;
+    if(*pitch>-25)return false;
+    *distance=eye[1]*length/back[1];
+    *x=eye[0]-eye[1]*back[0]/back[1];
+    *z=eye[2]-eye[1]*back[2]/back[1];
+    *heading=(back[0]*back[0]+back[2]*back[2]>0.00000001f*length*length)?
+        rts_wrap(atan2f(back[0],back[2])*57.29577951308232f):rts_wrap(fallback_yaw);
+    return isfinite(*x)&&isfinite(*z)&&isfinite(*heading)&&isfinite(*distance);
+}
+static inline void rts_drag_target(float *yaw,float *tilt_offset,float distance,float dx,float dy){
+    *yaw=rts_wrap(*yaw-dx*0.35f);
+    float base=rts_pitch(distance);
+    *tilt_offset=rts_clamp_pitch(base+*tilt_offset-dy*0.25f)-base;
+}
+static inline void rts_pose_tilt(float x,float z,float yaw,float distance,float pitch,float eye[3]){
+    float y=yaw*0.017453292519943295f,p=pitch*0.017453292519943295f;
+    eye[0]=x+distance*cosf(p)*sinf(y);eye[1]=-distance*sinf(p);eye[2]=z+distance*cosf(p)*cosf(y);
+}
+static inline void rts_pose(float x,float z,float yaw,float distance,float eye[3]){
+    rts_pose_tilt(x,z,yaw,distance,rts_pitch(distance),eye);
+}
+static inline void rts_pan(float *x,float *z,float yaw,float forward,float right,float distance){
+    float n=sqrtf(forward*forward+right*right);if(n>1){forward/=n;right/=n;}
+    float y=yaw*0.017453292519943295f;
+    *x+=(-sinf(y)*forward+cosf(y)*right)*distance;
+    *z+=(-cosf(y)*forward-sinf(y)*right)*distance;
+}
+static inline bool rts_ground_hit_lens(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float hit[2]){
+    if(width<1||height<1||!isfinite(distance)||distance<=0||!isfinite(fov)||fov<=1||fov>=170)return false;
+    float eye[3];rts_pose_tilt(x,z,yaw,distance,pitch,eye);
+    float y=yaw*0.017453292519943295f,p=pitch*0.017453292519943295f;
+    float sy=sinf(y),cy=cosf(y),sp=sinf(p),cp=cosf(p);
+    float tan_fov=tanf(fov*0.008726646259971648f);
+    float nx=(2*px/width-1)*tan_fov*width/height,ny=(1-2*py/height)*tan_fov;
+    float dx=-cp*sy+nx*cy+ny*sp*sy;
+    float dy=sp+ny*cp;
+    float dz=-cp*cy-nx*sy+ny*sp*cy;
+    if(dy>=-0.001f)return false;
+    float t=-eye[1]/dy;hit[0]=eye[0]+dx*t;hit[1]=eye[2]+dz*t;
+    return isfinite(hit[0])&&isfinite(hit[1]);
+}
+static inline bool rts_ground_hit_tilt(float x,float z,float yaw,float distance,float pitch,int width,int height,float px,float py,float hit[2]){
+    return rts_ground_hit_lens(x,z,yaw,distance,pitch,RTS_FOV,width,height,px,py,hit);
+}
+static inline bool rts_ground_hit(float x,float z,float yaw,float distance,int width,int height,float px,float py,float hit[2]){
+    return rts_ground_hit_tilt(x,z,yaw,distance,rts_pitch(distance),width,height,px,py,hit);
+}
+#endif

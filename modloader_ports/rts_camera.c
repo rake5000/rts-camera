@@ -1,0 +1,667 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include "../rts_camera/rts_math.h"
+#include "../rts_camera/focus_pan.h"
+#include "upright_icons.h"
+#include "mouse_drag_filter.h"
+
+__declspec(dllexport) const char *AUTHOR="Rake5000";
+__declspec(dllexport) const char *DESCRIPTION="Caps Lock switches cameras; Q/E turn 45 degrees; Alt+middle drag smoothly rotates and tilts; wheel zoom; smooth WASD ground pan; Alt+Home resets orientation.";
+static uintptr_t image;
+#include "port_common.h"
+DK2ML_PLUGIN_MANIFEST(3, "RTS Camera", "1.0.11", "Rake5000", "", 112);
+typedef void (*view_fn)(void*);
+typedef void (*projection_fn)(void*,float,float,float,float,float);
+static bool active,panning,rotating,swallowed_middle;
+static bool swallowed[256];
+static bool locked_view;
+static int camera_toggle_key=VK_CAPITAL;
+static uintptr_t owner,map_owner,editor_slot;
+static float saved_yaw,saved_pitch,initial_pitch;
+static float stock_min_height,stock_max_height;
+static HWND hooked_window;
+static WNDPROC original_proc;
+static POINT last_pointer;
+static MouseDragFilter drag_filter;
+static bool smooth_mouse_pan=true,drag_settling;
+static float drag_settle_elapsed;
+static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
+static float pitch,tilt_offset,initial_yaw,initial_tilt_offset,camera_fov;
+static float pan_velocity_x,pan_velocity_z;
+static bool contact_pan;
+static float contact_from_x,contact_from_z,contact_to_x,contact_to_z,contact_elapsed;
+static bool precision_pan,resetting_tilt,returning_to_free;
+static float turn_elapsed,turn_duration,turn_start_yaw,turn_start_pitch;
+static float turn_delta,turn_remaining,turn_speed,turn_initial_speed;
+
+static void start_turn(float delta,float duration,bool reset_tilt,float incoming_speed){
+    returning_to_free=false;
+    turn_start_yaw=yaw;
+    turn_start_pitch=pitch;
+    turn_elapsed=0;
+    turn_duration=duration;
+    turn_delta=turn_remaining=delta;
+    turn_speed=turn_initial_speed=incoming_speed;
+    resetting_tilt=reset_tilt;
+}
+static LARGE_INTEGER frequency,last_counter;
+
+
+static void log_text(int level,const char *s){(void)level;api->Log("%s",s);}
+static bool read_at(uintptr_t p,void*out,SIZE_T n){SIZE_T got=0;return p&&ReadProcessMemory(GetCurrentProcess(),(void*)p,out,n,&got)&&got==n;}
+static bool write_at(uintptr_t p,const void*data,SIZE_T n){SIZE_T got=0;return WriteProcessMemory(GetCurrentProcess(),(void*)p,data,n,&got)&&got==n;}
+static bool outside_editor(void){
+    uintptr_t editor=0;
+    return read_at(editor_slot,&editor,sizeof editor)&&editor==0;
+}
+static bool context(uintptr_t *client,uintptr_t *map){
+    uint32_t phase=0;
+    return outside_editor()&&read_at(image+0xff0ea8,client,8)&&
+        read_at(*client+0x7e208,&phase,4)&&phase==8&&
+        read_at(*client+0x28,map,8)&&*map;
+}
+static bool display_effects_active(void){
+    return enabled&&active;
+}
+static bool input_allowed(HWND window){
+    uintptr_t client,map,gui=0,manager=0,list=0,top=0,base=0;
+    int captures=0;DWORD pid=0;
+    if(GetForegroundWindow()!=window||!GetWindowThreadProcessId(window,&pid)||pid!=GetCurrentProcessId()||
+        !context(&client,&map)||!read_at(image+0xfe71a8,&gui,8)||
+        !read_at(image+0xfe7180,&manager,8)||!read_at(manager+0x78,&captures,4)||captures<0||captures>99)return false;
+    if(captures&&(!read_at(manager+0x70,&list,8)||!read_at(list+(captures-1)*8,&top,8)||
+        !read_at(gui+0xf0,&base,8)||top!=base))return false;
+    return true;
+}
+static void release_drag(void){
+    panning=rotating=false;drag_settling=false;
+    if(GetCapture()==hooked_window)ReleaseCapture();
+}
+static void suspend_camera(void){
+    if(panning||rotating)release_drag();
+    drag_settling=false;
+    active=false;
+    contact_pan=false;
+    turn_duration=0;
+    swallowed_middle=false;
+    memset(swallowed,0,sizeof swallowed);
+}
+static bool activate(HWND window){
+    uintptr_t client,map;
+    if(!input_allowed(window)||!context(&client,&map))return false;
+    if(active&&client==owner&&map==map_owner)return true;
+    uintptr_t camera=client+0x107274;
+    float eye[3],view[16],angles[3],native_fov;unsigned char existing_free=0;
+    if(!read_at(client+0x10756c,&existing_free,1)||existing_free||
+        !read_at(camera+0x18,eye,sizeof(eye))||!read_at(camera+0x30,view,sizeof(view))||
+        !read_at(camera+0x24,angles,sizeof(angles))||!read_at(camera+0xa8,&native_fov,4))return false;
+    if(!isfinite(native_fov)||native_fov<=1||native_fov>=170||
+        !rts_adopt_pose(eye,view+8,angles[1],&anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
+    if(!read_at(camera+112,&stock_min_height,4)||!read_at(camera+132,&stock_max_height,4)||
+       !isfinite(stock_min_height)||!isfinite(stock_max_height)||stock_max_height<stock_min_height)return false;
+    locked_view=false;
+    camera_fov=native_fov;target_zoom=zoom;target_yaw=yaw;
+    tilt_offset=pitch-rts_pitch(zoom);initial_tilt_offset=tilt_offset;
+    pan_velocity_x=pan_velocity_z=0;
+    contact_pan=false;
+    precision_pan=false;
+    turn_duration=0;
+    initial_yaw=yaw;
+    initial_pitch=pitch;
+    owner=client;map_owner=map;active=true;
+    QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&last_counter);
+    log_text(3,"DK2 RTS Camera v2.12: active; zoom-linked tilt and ground-plane panning.");
+    return true;
+}
+static float clamp_stock_zoom(float distance){
+    float vertical=-sinf(initial_pitch*0.017453292519943295f);
+    return fminf(stock_max_height,fmaxf(stock_min_height,distance*vertical))/vertical;
+}
+static void toggle_view_angle(void){
+    // Both views orbit the existing ground anchor. Native camera input never
+    // resumes between the two views, so it cannot change the handoff pose.
+    locked_view=!locked_view;
+    float heading,desired_pitch;
+    if(locked_view){
+        saved_yaw=yaw;
+        saved_pitch=pitch;
+        heading=rts_wrap(initial_yaw+90.0f*roundf(rts_wrap(yaw-initial_yaw)/90.0f));
+        desired_pitch=initial_pitch;
+        target_zoom=clamp_stock_zoom(zoom);
+    }else{
+        heading=saved_yaw;
+        desired_pitch=saved_pitch;
+        target_zoom=zoom;
+    }
+    target_yaw=heading;
+    tilt_offset=desired_pitch-rts_pitch(zoom);
+    release_drag();
+    contact_pan=false;
+    pan_velocity_x=pan_velocity_z=0;
+    start_turn(rts_wrap(heading-yaw),0.35f,true,0);
+    returning_to_free=!locked_view;
+}
+static bool ground_at(HWND window,float x,float y,float hit[2]){
+    RECT r;if(!GetClientRect(window,&r))return false;
+    return rts_ground_hit_lens(anchor_x,anchor_z,yaw,zoom,pitch,camera_fov,r.right-r.left,r.bottom-r.top,x,y,hit);
+}
+// Optional main-thread interface for the native enemy-contact mod. No hooks or
+// game memory writes occur here; camera_update owns the normal camera pose.
+__declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
+    if(!enabled||!isfinite(x)||!isfinite(z)||!hooked_window||!activate(hooked_window))return false;
+    release_drag();pan_velocity_x=pan_velocity_z=0;
+    contact_from_x=anchor_x;contact_from_z=anchor_z;
+    contact_to_x=x;contact_to_z=z;contact_elapsed=0;contact_pan=true;
+    return true;
+}
+static bool pan_key(WPARAM k){return k=='W'||k=='A'||k=='S'||k=='D';}
+#include "window_bridge.h"
+
+static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
+    WNDPROC forward=original_proc;
+    bool key_down=message==WM_KEYDOWN||message==WM_SYSKEYDOWN;
+    bool key_up=message==WM_KEYUP||message==WM_SYSKEYUP;
+    if(key_up&&wp<256&&swallowed[wp]){swallowed[wp]=false;return 0;}
+    if(key_down&&wp<256&&swallowed[wp])return 0;
+    if(message==WM_MBUTTONUP&&swallowed_middle){
+        bool settle=panning&&smooth_mouse_pan;swallowed_middle=false;release_drag();
+        drag_settling=settle;drag_settle_elapsed=0;return 0;
+    }
+    if(key_up&&(wp==VK_MENU||wp==VK_LMENU||wp==VK_RMENU)&&rotating)release_drag();
+    if(message==WM_KILLFOCUS||message==WM_CANCELMODE){release_drag();pan_velocity_x=pan_velocity_z=0;swallowed_middle=false;memset(swallowed,0,sizeof(swallowed));}
+    bool alt=(GetKeyState(VK_MENU)&0x8000)!=0,control=(GetKeyState(VK_CONTROL)&0x8000)!=0;
+    if(input_allowed(window)){
+        if(key_down&&wp<256&&camera_toggle_key>0&&wp==(WPARAM)camera_toggle_key&&
+           !(lp&((LPARAM)1<<30))&&!alt&&!control&&!(GetKeyState(VK_SHIFT)&0x8000)&&
+           activate(window)){
+            toggle_view_angle();
+            swallowed[wp]=true;
+            return 0;
+        }
+        if(message==WM_MOUSEWHEEL&&!control&&activate(window)){
+            drag_settling=false;
+            float steps=(short)HIWORD(wp)/(float)WHEEL_DELTA;
+            float requested=target_zoom*powf(0.85f,steps);
+            target_zoom=locked_view?clamp_stock_zoom(requested):rts_clamp_zoom(requested);
+            return 0;
+        }
+        if((message==WM_MBUTTONDOWN||message==WM_MBUTTONDBLCLK)&&!control&&activate(window)){
+            release_drag();
+            pan_velocity_x=pan_velocity_z=0;
+            if(alt&&!locked_view){
+                rotating=true;swallowed_middle=true;
+                last_pointer.x=(short)LOWORD(lp);last_pointer.y=(short)HIWORD(lp);
+                SetCapture(window);return 0;
+            }
+            if(ground_at(window,(short)LOWORD(lp),(short)HIWORD(lp),drag_ground)){
+                last_pointer.x=(short)LOWORD(lp);last_pointer.y=(short)HIWORD(lp);
+                drag_filter=(MouseDragFilter){(float)last_pointer.x,(float)last_pointer.y};
+                panning=true;swallowed_middle=true;SetCapture(window);return 0;
+            }
+        }
+        if(message==WM_MOUSEMOVE&&(panning||rotating)){
+            int x=(short)LOWORD(lp),y=(short)HIWORD(lp);
+            if(panning&&alt&&!locked_view){panning=false;rotating=true;drag_settling=false;}
+            if(rotating){
+                turn_duration=0;
+                rts_drag_target(&target_yaw,&tilt_offset,zoom,(float)(x-last_pointer.x),(float)(y-last_pointer.y));
+            }
+            else if(!smooth_mouse_pan) {
+                float hit[2];if(ground_at(window,x,y,hit)){
+                    anchor_x+=drag_ground[0]-hit[0];anchor_z+=drag_ground[1]-hit[1];
+                }
+            }
+            last_pointer.x=x;last_pointer.y=y;return 0;
+        }
+        if(!locked_view&&key_down&&wp==VK_HOME&&alt&&!control&&activate(window)){
+            release_drag();pan_velocity_x=pan_velocity_z=0;
+            target_yaw=initial_yaw;tilt_offset=initial_tilt_offset;
+            start_turn(rts_wrap(target_yaw-yaw),1.0f,true,0);
+            swallowed[wp]=true;return 0;
+        }
+        if(!locked_view&&key_down&&(wp=='Q'||wp=='E')&&!alt&&!control&&
+            !(lp&((LPARAM)1<<30))&&activate(window)){
+            drag_settling=false;
+            float step=wp=='Q'?-45.0f:45.0f;
+            float remaining=turn_duration>0?turn_remaining:rts_wrap(target_yaw-yaw);
+            float delta=remaining+step;
+            float incoming_speed=turn_duration>0&&turn_speed*delta>0?turn_speed:0;
+            float base_duration=(GetKeyState(VK_SHIFT)&0x8000)?0.45f:0.75f;
+            float duration=base_duration*sqrtf(fmaxf(0.16f,fabsf(delta)/45.0f));
+            if(turn_duration>0&&!resetting_tilt&&turn_delta*step>0)
+                duration=rts_boosted_turn_duration(delta,incoming_speed,base_duration);
+            else if(incoming_speed!=0)
+                duration=fminf(duration,1.5f*fabsf(delta/incoming_speed));
+            target_yaw=rts_wrap(yaw+delta);
+            start_turn(delta,duration,turn_duration>0&&resetting_tilt,incoming_speed);
+            swallowed[wp]=true;return 0;
+        }
+        if(key_down&&wp<256&&pan_key(wp)&&!control&&activate(window)){
+            swallowed[wp]=true;return 0;
+        }
+    }else if(panning||rotating)release_drag();
+    LRESULT result=CallWindowProcW(forward,window,message,wp,lp);
+    if(message==WM_NCDESTROY){
+        release_drag();active=false;
+        hooked_window=NULL;original_proc=NULL;
+    }
+    return result;
+}
+static bool down(int key){return (GetAsyncKeyState(key)&0x8000)!=0;}
+static void put_pose(uintptr_t camera){
+    float eye[3],angles[3]={pitch,yaw,0},zero[3]={0};unsigned char off=0;
+    uint64_t no_targets=0;rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    write_at(camera,zero,sizeof(zero));write_at(camera+0xc,eye,sizeof(eye));
+    write_at(camera+0x18,eye,sizeof(eye));write_at(camera+0x24,angles,sizeof(angles));
+    write_at(camera+0xf8,&off,1);write_at(camera+0x15c,&no_targets,8);
+}
+static bool camera_prepare(void *object){
+    uintptr_t client=(uintptr_t)object,current,map;
+    if(!active||!context(&current,&map)||current!=owner||map!=map_owner||client!=owner){
+        contact_pan=false;
+        if(active)suspend_camera();
+        return false;
+    }
+    LARGE_INTEGER now;QueryPerformanceCounter(&now);
+    float elapsed=frequency.QuadPart?fminf(0.05f,fmaxf(0,(float)((double)(now.QuadPart-last_counter.QuadPart)/frequency.QuadPart))):0;
+    last_counter=now;
+    if(input_allowed(hooked_window)){
+        if(drag_settling&&(down('W')||down('A')||down('S')||down('D')))drag_settling=false;
+        if(panning||rotating||drag_settling||down('W')||down('A')||down('S')||down('D'))contact_pan=false;
+        if(rotating&&!down(VK_MENU))release_drag();
+        if(!panning&&!down(VK_CONTROL)){
+            float forward=(float)(down('W')-down('S'));
+            float right=(float)(down('D')-down('A'));
+            if(forward!=0||right!=0)precision_pan=down(VK_SHIFT);
+            float speed=1.25f*fmaxf(8,fminf(80,zoom*0.5f));
+            float target_x=0,target_z=0;
+            rts_pan(&target_x,&target_z,yaw,forward,right,speed*(precision_pan?0.4f:1.0f));
+            float response=precision_pan?10.0f:22.0f;
+            anchor_x+=rts_pan_step_rate(&pan_velocity_x,target_x,elapsed,response);
+            anchor_z+=rts_pan_step_rate(&pan_velocity_z,target_z,elapsed,response);
+        }else pan_velocity_x=pan_velocity_z=0;
+        zoom=rts_ease(zoom,target_zoom,elapsed);
+        float target_pitch=locked_view?initial_pitch:rts_clamp_pitch(rts_pitch(zoom)+tilt_offset);
+        if(turn_duration>0&&returning_to_free){
+            target_pitch=saved_pitch;
+            tilt_offset=saved_pitch-rts_pitch(zoom);
+        }
+        if(turn_duration>0){
+            turn_elapsed+=elapsed;
+            float t=fminf(turn_elapsed/turn_duration,1.0f);
+            float blend=t*t*t*(t*(6*t-15)+10);
+            float travel=rts_turn_travel(turn_delta,turn_duration,turn_initial_speed,t,&turn_speed);
+            turn_remaining=turn_delta-travel;
+            yaw=rts_wrap(turn_start_yaw+travel);
+            pitch=resetting_tilt?turn_start_pitch+(target_pitch-turn_start_pitch)*blend:
+                rts_ease(pitch,target_pitch,elapsed);
+            if(t>=1)turn_duration=0;
+        }else{
+            yaw=rts_ease_yaw(yaw,target_yaw,elapsed);
+            pitch=rts_ease(pitch,target_pitch,elapsed);
+        }
+        if(panning||drag_settling){
+            RECT area;float x=(float)last_pointer.x,y=(float)last_pointer.y;
+            if(smooth_mouse_pan&&GetClientRect(hooked_window,&area)){
+                mouse_drag_step(&drag_filter,x,y,(float)(area.bottom-area.top),elapsed);
+                if(drag_settling){
+                    drag_settle_elapsed+=elapsed;
+                    if(drag_settle_elapsed>=.10f||hypotf(x-drag_filter.x,y-drag_filter.y)<.10f){
+                        drag_filter=(MouseDragFilter){x,y};drag_settling=false;
+                    }
+                }
+                x=drag_filter.x;y=drag_filter.y;
+            }
+            float hit[2];if(ground_at(hooked_window,x,y,hit)){
+                anchor_x+=drag_ground[0]-hit[0];anchor_z+=drag_ground[1]-hit[1];
+            }
+        }
+        if(contact_pan){
+            contact_elapsed+=elapsed;
+            anchor_x=focus_pan_position(contact_from_x,contact_to_x,contact_elapsed,0.45f);
+            anchor_z=focus_pan_position(contact_from_z,contact_to_z,contact_elapsed,0.45f);
+            if(contact_elapsed>=0.45f)contact_pan=false;
+        }
+    }else {contact_pan=false;release_drag();turn_duration=0;pan_velocity_x=pan_velocity_z=0;target_yaw=yaw;target_zoom=zoom;}
+    uintptr_t camera=client+0x107274;
+    // The anchor is always on Y=0; altitude comes only from zoom, never panning.
+    put_pose(camera);return true;
+}
+static void camera_finish(uintptr_t client){
+    uintptr_t camera=client+0x107274;
+    put_pose(camera);
+    ((view_fn)(image+0x19ee70))((void*)camera);
+    int width=0,height=0;
+    if(read_at(client+0x107564,&width,4)&&read_at(client+0x107568,&height,4)&&width>0&&height>0)
+        ((projection_fn)(image+0x19ed10))((void*)camera,(float)width,(float)height,camera_fov,0.1f,5000.0f);
+}
+
+
+
+static int window_pre(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    if (!enabled || forwarding_window ||
+        (HWND)(uintptr_t)DK2ML_Arg(regs, 0) != hooked_window) return DK2ML_CALL_ORIGINAL;
+    if(!outside_editor()){
+        suspend_camera();
+        return DK2ML_CALL_ORIGINAL;
+    }
+    current_message = (UINT)DK2ML_Arg(regs, 1);
+    current_wp = (WPARAM)DK2ML_Arg(regs, 2);
+    current_lp = (LPARAM)DK2ML_Arg(regs, 3);
+    window_forwarded = false;
+    LRESULT result = rts_proc(hooked_window, current_message, current_wp, current_lp);
+    if (window_forwarded) return DK2ML_CALL_ORIGINAL;
+    regs->rax = (uint64_t)result;
+    return DK2ML_SKIP_ORIGINAL;
+}
+static bool install_window_bridge(void) {
+    native_window_proc = (WNDPROC)api->ResolveSymbol("WndProc");
+    if (!native_window_proc) return false;
+    original_proc = bridge_forward;
+    return api->CreateSafeHook((void *)native_window_proc, window_pre, NULL, NULL) == DK2ML_OK &&
+        api->EnableHook((void *)native_window_proc) == DK2ML_OK;
+}
+
+static int camera_pre(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    regs->scratch[0] = enabled && camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
+    regs->scratch[1] = DK2ML_Arg(regs, 0);
+    return DK2ML_CALL_ORIGINAL;
+}
+static void camera_post(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    if (regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1]);
+}
+// The scene copies the tactical camera at render entry. Keep the locked
+// pose authoritative here as well as during the normal camera update.
+static bool owns_locked_camera(uintptr_t client){
+    uintptr_t current,map;
+    return enabled&&active&&locked_view&&client==owner&&
+        context(&current,&map)&&current==client&&map==map_owner;
+}
+static int locked_render_pre(DK2ML_Regs *regs, void *user){
+    (void)user;
+    uintptr_t client=(uintptr_t)DK2ML_Arg(regs,0);
+    if(owns_locked_camera(client))camera_finish(client);
+    return DK2ML_CALL_ORIGINAL;
+}
+static void frame(const DK2ML_Event *event, void *user) {
+    (void)event; (void)user;
+    hooked_window = (HWND)api->GetGameWindow();
+    if (!enabled || !outside_editor()) suspend_camera();
+}
+static bool keep_icons_upright = true;
+static _Thread_local bool inside_letter_batch;
+static _Thread_local bool inside_action_paths;
+static unsigned action_trace_count;
+static int render_origin_offset, render_quad_offset, render_dirty_offset;
+
+static void upright_changed(const DK2ML_Option *option, void *user) {
+    (void)option; (void)user;
+    if (settings_path[0])
+        WritePrivateProfileStringW(L"Camera", L"KeepIconsUpright",
+            keep_icons_upright ? L"1" : L"0", settings_path);
+}
+typedef struct { float foot[3]; bool valid; } StatusRenderContext;
+static _Thread_local StatusRenderContext status_render;
+static bool status_at_feet=true;
+static bool fixed_ring_size=true;
+static unsigned ring_trace_count;
+static int ring_trace_bucket[3]={-1,-1,-1};
+static void ring_size_changed(const DK2ML_Option *option,void *user) {
+    (void)option;(void)user;
+    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"FixedSelectionRingSize",
+        fixed_ring_size?L"1":L"0",settings_path);
+}
+static unsigned ring_texture_kind(uintptr_t object) {
+    uintptr_t renderer=0;uint32_t texture=0,ids[3]={0},endpoint=0;
+    if(!read_at(object+8,&texture,sizeof(texture))||!texture)return 0;
+    if(read_at(image+0xff0e98,&renderer,sizeof(renderer))&&
+        read_at(renderer+0x840,ids,sizeof(ids))&&fixed_ring_texture(texture,ids[0],ids[1],ids[2]))return 1;
+    // m_selectionTexture[0] is unselected; [1]/[2] selected/highlight.
+    // BatchSelectionCircles picks [0] for the ordinary unselected-human pass.
+    // MergeActionWaypointFile's defaults/path resource: ignore_path.dds.
+    if(read_at(image+0x1378d48,&endpoint,sizeof(endpoint))&&
+        matching_endpoint_texture(texture,endpoint))return 2;
+    return 0;
+}
+static void status_position_changed(const DK2ML_Option *option,void *user) {
+    (void)option;(void)user;
+    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"StatusAtFeet",
+        status_at_feet?L"1":L"0",settings_path);
+}
+static int status_batch_pre(DK2ML_Regs *regs,void *user) {
+    (void)user;
+    memcpy(regs->scratch,&status_render,sizeof(status_render));
+    status_render.valid=display_effects_active()&&read_at(
+        (uintptr_t)DK2ML_Arg(regs,0)+0x6c,status_render.foot,sizeof(status_render.foot));
+    return DK2ML_CALL_ORIGINAL;
+}
+static void status_batch_post(DK2ML_Regs *regs,void *user) {
+    (void)user;memcpy(&status_render,regs->scratch,sizeof(status_render));
+}
+static void prepare_trooper_status(DK2ML_Regs *regs,uintptr_t object) {
+    // Only the native five-entry trooper status row. Cover/LOS directional
+    // batches in this same function have separate call sites.
+    if(!status_render.valid||!regs->stack||
+        (uintptr_t)regs->stack[0]!=image+0x16a862)return;
+    if(status_at_feet) {
+        float size[2],origin[3],adjusted[2];
+        if(read_at(object+68,size,sizeof(size))&&upright_status_layout(
+            status_render.foot,active?yaw:0.0f,(unsigned)regs->r15,(unsigned)regs->rsi,
+            size[0],size[1],origin,adjusted)) {
+            write_at(object+render_origin_offset,origin,sizeof(origin));
+            write_at(object+68,adjusted,sizeof(adjusted));
+        }
+    }
+    if(active&&keep_icons_upright) {
+        float angle=yaw*0.017453292519943295f;
+        float basis[6]={cosf(angle),0,-sinf(angle),sinf(angle),0,cosf(angle)};
+        write_at(object+36,basis,sizeof(basis));
+    }
+}
+static void mouse_pan_changed(const DK2ML_Option *option,void *user){
+    (void)option;(void)user;release_drag();
+    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"SmoothMousePan",smooth_mouse_pan?L"1":L"0",settings_path);
+}
+static void draw_camera_settings(void) {
+    if(imgui_checkbox("Enable RTS Camera",&enabled))settings_changed(NULL,NULL);
+    if(imgui_checkbox("Smooth mouse-drag panning",&smooth_mouse_pan))mouse_pan_changed(NULL,NULL);
+    if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
+    if(imgui_checkbox("Trooper status icons at feet",&status_at_feet))status_position_changed(NULL,NULL);
+    if (imgui_checkbox("Keep icons upright", &keep_icons_upright))
+        upright_changed(NULL, NULL);
+    imgui_text("Upright waypoint symbols and deployment portraits.");
+}
+static int letter_batch_pre(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    regs->scratch[0] = inside_letter_batch;
+    unsigned code = (unsigned)DK2ML_Arg(regs, 0);
+    inside_letter_batch = enabled && keep_icons_upright && active && upright_gocode(code);
+    return DK2ML_CALL_ORIGINAL;
+}
+static void letter_batch_post(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    inside_letter_batch = regs->scratch[0] != 0;
+}
+static int action_paths_pre(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    regs->scratch[0] = inside_action_paths;
+    inside_action_paths = true;
+    return DK2ML_CALL_ORIGINAL;
+}
+static void action_paths_post(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    inside_action_paths = regs->scratch[0] != 0;
+}
+static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    regs->scratch[0] = 0;
+    regs->scratch[2] = 0;
+    unsigned char dirty = 0;
+    uintptr_t object = (uintptr_t)DK2ML_Arg(regs, 0);
+    unsigned ring_kind=fixed_ring_size&&display_effects_active()?ring_texture_kind(object):0;
+    if(ring_kind) {
+        regs->scratch[0]=object;regs->scratch[2]=ring_kind;
+        regs->scratch[3]=regs->stack?(uintptr_t)regs->stack[0]-image:0;
+        unsigned char needs_update=1;write_at(object+render_dirty_offset,&needs_update,1);
+        return DK2ML_CALL_ORIGINAL;
+    }
+    prepare_trooper_status(regs,object);
+    bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image);
+    if (enabled && keep_icons_upright && active && inside_action_paths &&
+        fabsf(yaw) > 30 && action_trace_count < 32) {
+        uint32_t texture = 0, flags = 0;
+        float basis[6] = {0};
+        read_at(object + 8, &texture, sizeof(texture));
+        read_at(object + 20, &flags, sizeof(flags));
+        read_at(object + 36, basis, sizeof(basis));
+        api->Log("Upright trace: caller=%llx texture=%u flags=%x selected=%d forward=%.2f,%.2f,%.2f right=%.2f,%.2f,%.2f",
+            (unsigned long long)(regs->stack ? (uintptr_t)regs->stack[0] - image : 0),
+            texture, flags, inside_letter_batch || action_glyph,
+            basis[0], basis[1], basis[2], basis[3], basis[4], basis[5]);
+        ++action_trace_count;
+    }
+    if (enabled && keep_icons_upright && active && (inside_letter_batch || action_glyph) &&
+        read_at(object + render_dirty_offset, &dirty, sizeof(dirty)) && dirty) {
+        regs->scratch[0] = object;
+        float heading = yaw;
+        memcpy(&regs->scratch[1], &heading, sizeof(heading));
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+static void letter_quad_post(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    if (!regs->scratch[0]) return;
+    uintptr_t object = (uintptr_t)regs->scratch[0];
+    float anchor[3], heading;
+    unsigned char quad[96];
+    memcpy(&heading, &regs->scratch[1], sizeof(heading));
+    if (!read_at(object + render_origin_offset, anchor, sizeof(anchor)) ||
+        !read_at(object + render_quad_offset, quad, sizeof(quad))) return;
+    if(regs->scratch[2]) {
+        float a[3],b[3];memcpy(a,quad,sizeof(a));memcpy(b,quad+24,sizeof(b));
+        float before=fixed_ring_edge(a,b);
+        bool corrected=fixed_world_ring(quad,anchor,WORLD_SELECTION_DIAMETER);
+        if(corrected&&regs->scratch[2]==2&&active&&keep_icons_upright) {
+            for(unsigned i=0;i<4;++i) {
+                float position[3];memcpy(position,quad+i*24,sizeof(position));
+                upright_position(position,anchor,yaw);memcpy(quad+i*24,position,sizeof(position));
+            }
+        }
+        bool written=corrected&&write_at(object+render_quad_offset,quad,sizeof(quad));
+        int bucket=(int)(zoom/10);
+        if(ring_trace_count<48&&bucket!=ring_trace_bucket[regs->scratch[2]]) {
+            uint32_t texture=0;read_at(object+8,&texture,sizeof(texture));
+            float after=-1;
+            if(read_at(object+render_quad_offset,a,sizeof(a))&&read_at(object+render_quad_offset+24,b,sizeof(b)))after=fixed_ring_edge(a,b);
+            api->Log("Ring texture: caller=%llx texture=%u zoom=%.2f world_y=%.3f before=%.4f after=%.4f flat=%d written=%d",
+                (unsigned long long)regs->scratch[3],texture,zoom,anchor[1],before,after,corrected,written);
+            ring_trace_bucket[regs->scratch[2]]=bucket;++ring_trace_count;
+        }
+        return;
+    }
+    // Render2D::Quad holds four 24-byte vertices. Change positions only.
+    // Native UVs, colors, origin, size, hit tests and waypoint data are retained.
+    for (unsigned i = 0; i < 4; ++i) {
+        float position[3];
+        memcpy(position, quad + i * 24, sizeof(position));
+        upright_position(position, anchor, heading);
+        memcpy(quad + i * 24, position, sizeof(position));
+    }
+    write_at(object + render_quad_offset, quad, sizeof(quad));
+}
+// Deploy_Update estimates map-slot GUI scale with the projected X coordinate
+// of (1,0,0), compared to the origin. Under camera yaw this becomes zero or
+// negative. Substitute a unit camera-right vector for that one scale probe.
+// Native ResizeDeploySlot_Recursive then sizes visual children and hit areas.
+static _Thread_local float deployment_scale_probe[3];
+static int deployment_scale_pre(DK2ML_Regs *regs, void *user) {
+    (void)user;
+    if (!enabled || !keep_icons_upright || !active || !regs->stack ||
+        (uintptr_t)regs->stack[0] != image + 0x11eed2) return DK2ML_CALL_ORIGINAL;
+    upright_scale_probe(yaw, deployment_scale_probe);
+    DK2ML_SetArg(regs, 2, (uintptr_t)deployment_scale_probe);
+    return DK2ML_CALL_ORIGINAL;
+}
+static bool install_upright_icons(void) {
+    render_origin_offset = api->GetFieldOffset("RenderObject2D", "origin");
+    render_quad_offset = api->GetFieldOffset("RenderObject2D", "quad");
+    render_dirty_offset = api->GetFieldOffset("RenderObject2D", "bNeedsUpdate");
+    if (api->GetFieldOffset("GameRenderer","m_selectionTexture") != 0x840 ||
+        render_origin_offset != 24 || render_quad_offset != 92 || render_dirty_offset != 16 ||
+        api->GetTypeSize("Render2D::Quad") != 96) return false;
+    fixed_ring_size=GetPrivateProfileIntW(L"Camera",L"FixedSelectionRingSize",1,settings_path)!=0;
+    status_at_feet=GetPrivateProfileIntW(L"Camera",L"StatusAtFeet",1,settings_path)!=0;
+    keep_icons_upright = GetPrivateProfileIntW(L"Camera", L"KeepIconsUpright", 1, settings_path) != 0;
+    DK2ML_Option option = {0};
+    option.structSize = sizeof(option);
+    option.type = DK2ML_OPTION_BOOL;
+    option.label = "Keep icons upright";
+    option.tooltip = "Keeps waypoint go-code letters and action symbols upright during camera rotation.";
+    option.value = &keep_icons_upright;
+    option.onChange = upright_changed;
+    DK2ML_Option placement=option;
+    placement.label="Trooper status icons at feet";
+    placement.tooltip="Place the trooper status row near the selection ring.";
+    placement.value=&status_at_feet;
+    placement.onChange=status_position_changed;
+    if(api->AddOption(&placement)!=DK2ML_OK)return false;
+    DK2ML_Option ring=option;
+    ring.label="Fixed world-size selection ring";
+    ring.tooltip="Keep selected, unselected and highlighted trooper rings and neutral path endpoints at the same fixed ground diameter.";
+    ring.value=&fixed_ring_size;
+    ring.onChange=ring_size_changed;
+    if(api->AddOption(&ring)!=DK2ML_OK)return false;
+    smooth_mouse_pan=GetPrivateProfileIntW(L"Camera",L"SmoothMousePan",1,settings_path)!=0;
+    DK2ML_Option mouse=option;
+    mouse.label="Smooth mouse-drag panning";
+    mouse.tooltip="Filter small mouse jitter; follow large drags quickly and settle within 0.10 seconds on release.";
+    mouse.value=&smooth_mouse_pan;mouse.onChange=mouse_pan_changed;
+    if(api->AddOption(&mouse)!=DK2ML_OK)return false;
+    shared_settings.draw = draw_camera_settings;
+    return api->AddOption(&option) == DK2ML_OK &&
+        hook_named("GameGUI::ConvertMapToGUICoords", 0x0fb3a0, deployment_scale_pre, NULL) &&
+        hook_named("RenderPaths_BatchActionWaypoints", 0x16d9e0, action_paths_pre, action_paths_post) &&
+        hook_named("BatchLOSBlockerAndCoverAndROE", 0x1699c0, status_batch_pre, status_batch_post) &&
+        hook_named("BatchGoCodeIcon", 0x16d6b0, letter_batch_pre, letter_batch_post) &&
+        hook_named("RenderObject2D::UpdateRenderData", 0x1acc30, letter_quad_pre, letter_quad_post);
+}
+static void camera_key_changed(const DK2ML_Option *option,void *user){
+    (void)option;(void)user;
+    wchar_t value[12];
+    swprintf(value,12,L"%d",camera_toggle_key);
+    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"ToggleKey",value,settings_path);
+}
+static bool register_camera_key(void){
+    camera_toggle_key=GetPrivateProfileIntW(L"Camera",L"ToggleKey",VK_CAPITAL,settings_path);
+    if(camera_toggle_key<0||camera_toggle_key>255)camera_toggle_key=VK_CAPITAL;
+    DK2ML_Option option={0};
+    option.structSize=sizeof option;
+    option.type=DK2ML_OPTION_KEY;
+    option.label="Switch default / free camera";
+    option.tooltip="Default: Caps Lock. Switches viewing angles around the current map position.";
+    option.value=&camera_toggle_key;
+    option.onChange=camera_key_changed;
+    return api->AddOption(&option)==DK2ML_OK;
+}
+DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInfo *info) {
+    (void)info; image = (uintptr_t)loader->ResolveSymbol("GameClient::UpdateCamera") - 0x187f70;
+    // UpdateGame creates/clears this pointer when toggling the map editor.
+    editor_slot=(uintptr_t)loader->ResolveSymbol("g_pEditor");
+    if (editor_slot != image+0x7e5ee0 ||
+        configure(loader, "Enable RTS camera controls", "Smooth RTS camera with Q/E turns, Alt+middle orbit and Shift precision panning.") ||
+        !register_camera_key() ||
+        !install_window_bridge() ||
+        !install_upright_icons() ||
+        !hook_named("GameClient::UpdateCamera", 0x187f70, camera_pre, camera_post) ||
+        !hook_named("GameClient::Render", 0x184cb0, locked_render_pre, NULL) ||
+        api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) return 1;
+    api->Log("Ready: current camera controls and contact-pan integration.");
+    return 0;
+}

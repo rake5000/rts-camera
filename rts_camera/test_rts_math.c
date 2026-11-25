@@ -1,0 +1,113 @@
+#include "rts_math.h"
+#include <assert.h>
+static bool near(float a,float b){return fabsf(a-b)<0.003f;}
+int main(void){
+    assert(near(rts_pitch(3),-75));assert(near(rts_pitch(9),-75));assert(near(rts_pitch(12),-75));assert(near(rts_pitch(15),-75));assert(near(rts_pitch(180),-85));
+    assert(rts_pitch(60)<rts_pitch(30)&&rts_pitch(120)<rts_pitch(60));
+    assert(rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==180);
+    float eye[3];rts_pose(10,20,90,60,eye);
+    assert(near(sqrtf((eye[0]-10)*(eye[0]-10)+eye[1]*eye[1]+(eye[2]-20)*(eye[2]-20)),60));
+    assert(near(eye[2],20));
+    // Screen center must hit the same anchor at every zoom and heading.
+    for(int yaw=-180;yaw<=180;yaw+=45)for(int zoom=3;zoom<=180;zoom+=3){
+        float hit[2];assert(rts_ground_hit(10,20,(float)yaw,(float)zoom,1920,1080,960,540,hit));
+        assert(near(hit[0],10)&&near(hit[1],20));
+    }
+    // Ground panning changes X/Z, never camera height at a fixed zoom.
+    float x=10,z=20,old_height=eye[1];rts_pan(&x,&z,90,1,0,5);
+    assert(near(x,5)&&near(z,20));rts_pose(x,z,90,60,eye);assert(near(eye[1],old_height));
+    x=z=0;rts_pan(&x,&z,0,1,1,10);assert(near(sqrtf(x*x+z*z),10));
+    // Grab-drag a ground point: after moving the anchor, the same world point
+    // should lie under the moved cursor, including at a nonzero camera yaw.
+    float held[2],moved[2],again[2];x=10;z=20;
+    assert(rts_ground_hit(x,z,75,65,1920,1080,700,500,held));
+    assert(rts_ground_hit(x,z,75,65,1920,1080,900,600,moved));
+    x+=held[0]-moved[0];z+=held[1]-moved[1];
+    assert(rts_ground_hit(x,z,75,65,1920,1080,900,600,again));
+    assert(near(held[0],again[0])&&near(held[1],again[1]));
+    float low=100,high=100;
+    for(int i=0;i<15;++i)low=rts_ease(low,20,1.0f/30);
+    for(int i=0;i<60;++i)high=rts_ease(high,20,1.0f/120);
+    assert(near(low,high));assert(rts_ease_yaw(170,-170,0.02f)>170);
+    assert(!rts_ground_hit(0,0,0,60,0,1080,0,0,held));
+    // Manual pitch shares the same center/ray model used by ground dragging.
+    for(int heading=-180;heading<=180;heading+=45)for(int angle=-85;angle<=-25;angle+=15){
+        assert(rts_ground_hit_tilt(10,20,(float)heading,60,(float)angle,1920,1080,960,540,held));
+        assert(near(held[0],10)&&near(held[1],20));
+    }
+    float ya=0,yb=0,ta=0,tb=0;
+    for(int i=0;i<10;++i)rts_drag_target(&ya,&ta,60,1,1);
+    rts_drag_target(&yb,&tb,60,10,10);
+    assert(near(ya,yb)&&near(ta,tb));
+    assert(near(ya,-3.5f)&&near(ta,-2.5f));
+    assert(rts_clamp_pitch(-100)==-90&&rts_clamp_pitch(-10)==-25);
+    float heading=0;for(int i=0;i<8;++i)heading=rts_wrap(heading+45);
+    assert(near(heading,0));
+    assert(near(rts_wrap(170+45),-145));
+    // Acceleration and release travel must agree across frame rates.
+    float v30=0,v120=0,d30=0,d120=0;
+    for(int i=0;i<15;++i)d30+=rts_pan_step(&v30,20,1.0f/30);
+    for(int i=0;i<60;++i)d120+=rts_pan_step(&v120,20,1.0f/120);
+    assert(near(v30,v120)&&near(d30,d120));
+    assert(v30>19&&v30<20&&d30>0&&d30<10);
+    for(int i=0;i<30;++i)d30+=rts_pan_step(&v30,0,1.0f/30);
+    for(int i=0;i<120;++i)d120+=rts_pan_step(&v120,0,1.0f/120);
+    assert(near(v30,0)&&near(v120,0)&&near(d30,d120)&&near(d30,10));
+    float reversing=20;rts_pan_step(&reversing,-20,0.05f);
+    assert(reversing<20&&reversing>-20);
+    assert(rts_pan_step(&reversing,0,0)==0);
+    float responsive=0;rts_pan_step(&responsive,20,0.14f);
+    assert(responsive>19&&responsive<20);
+    rts_pan_step(&responsive,0,0.14f);assert(responsive<1);
+    // Native-to-RTS handoff must reconstruct the same eye, anchor and pitch,
+    // including exact overhead views and native distances outside our zoom range.
+    for(int angle=-90;angle<=-30;angle+=15)for(int heading=-180;heading<180;heading+=45){
+        float native_eye[3],back[3],ax,az,adopted_yaw,distance,adopted_pitch,reconstructed[3];
+        rts_pose_tilt(10,20,(float)heading,200,(float)angle,native_eye);
+        back[0]=(native_eye[0]-10)/200;back[1]=native_eye[1]/200;back[2]=(native_eye[2]-20)/200;
+        assert(rts_adopt_pose(native_eye,back,(float)heading,&ax,&az,&adopted_yaw,&distance,&adopted_pitch));
+        assert(near(ax,10)&&near(az,20)&&near(distance,200)&&near(adopted_pitch,(float)angle));
+        rts_pose_tilt(ax,az,adopted_yaw,distance,adopted_pitch,reconstructed);
+        for(int axis=0;axis<3;++axis)assert(near(native_eye[axis],reconstructed[axis]));
+        float offset=adopted_pitch-rts_pitch(distance);
+        assert(near(rts_clamp_pitch(rts_pitch(distance)+offset),adopted_pitch));
+    }
+    // Picking uses the inherited native lens, including away from screen center.
+    float narrow[2],wide[2];
+    assert(rts_ground_hit_lens(10,20,0,40,-90,20,1920,1080,1200,540,narrow));
+    assert(rts_ground_hit_lens(10,20,0,40,-90,45,1920,1080,1200,540,wide));
+    float expected_x=40*tanf(20*0.008726646259971648f)*(2*1200.0f/1920-1)*1920/1080;
+    assert(near(narrow[0]-10,expected_x)&&near(narrow[1],20));
+    assert(wide[0]>narrow[0]);
+    float bad_eye[3]={0,0,0},bad_back[3]={0,0,1},ax,az,ay,ad,ap;
+    assert(!rts_adopt_pose(bad_eye,bad_back,0,&ax,&az,&ay,&ad,&ap));
+    assert(!rts_ground_hit_lens(0,0,0,40,-90,NAN,1920,1080,960,540,narrow));
+    // Extend a turn halfway through, crossing the yaw wrap boundary.
+    float incoming;
+    float first=rts_turn_travel(45,0.75f,0,0.5f,&incoming);
+    float delta=90-first, speed;
+    assert(near(rts_turn_travel(delta,0.9f,incoming,0,&speed),0));
+    assert(near(speed,incoming));
+    float last=0;
+    for(int frame=1;frame<=100;++frame){
+        float travel=rts_turn_travel(delta,0.9f,incoming,frame/100.0f,&speed);
+        assert(travel>=last&&speed>=0);
+        last=travel;
+    }
+    assert(near(rts_wrap(170+first+last),-100)&&near(speed,0));
+    // A same-direction extension reaches the chosen peak in either mode.
+    for(int mode=0;mode<2;++mode){
+        float base=mode?0.45f:0.75f;
+        float prefix=rts_turn_travel(45,base,0,0.5f,&incoming);
+        float distance=90-prefix;
+        float duration=rts_boosted_turn_duration(distance,incoming,base);
+        float peak=0;
+        for(int frame=0;frame<=1000;++frame){
+            rts_turn_travel(distance,duration,incoming,frame/1000.0f,&speed);
+            assert(speed>=0);
+            peak=fmaxf(peak,speed);
+        }
+        assert(near(peak,2.0f*1.875f*45/base)&&near(speed,0));
+    }
+    return 0;
+}

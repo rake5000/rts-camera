@@ -1,0 +1,28 @@
+[CmdletBinding()]
+param([string]$Zig='zig',[string]$GameFolder,[string]$Symtest)
+$ErrorActionPreference='Stop'
+if ([bool]$GameFolder -ne [bool]$Symtest) { throw 'Supply both -GameFolder and -Symtest for offline loader validation.' }
+$output=Join-Path $PSScriptRoot 'build'
+New-Item -ItemType Directory -Force -Path $output | Out-Null
+$binary=Join-Path $output 'Rake5000RTSCamera.dll'
+& $Zig cc -shared -target x86_64-windows-gnu -O2 -Wall -Wextra -Werror (Join-Path $PSScriptRoot 'modloader_ports/rts_camera.c') -o $binary -luser32
+if ($LASTEXITCODE -ne 0) { throw 'RTS Camera build failed.' }
+
+$tests=@(
+ 'rts_camera/test_rts_math.c',
+ 'modloader_ports/test_window_bridge.c',
+ 'modloader_ports/test_upright_icons.c',
+ 'modloader_ports/test_selection_ring_passes.c',
+ 'modloader_ports/test_mouse_drag_filter.c'
+)
+foreach ($test in $tests) {
+ $exe=Join-Path $output ([IO.Path]::GetFileNameWithoutExtension($test)+'.exe')
+ & $Zig cc -target x86_64-windows-gnu -O0 -Wall -Wextra -Werror (Join-Path $PSScriptRoot $test) -o $exe -luser32
+ if ($LASTEXITCODE -ne 0) { throw "Test build failed: $test" }
+ & $exe
+ if ($LASTEXITCODE -ne 0) { throw "Test failed: $test" }
+}
+if ($Symtest) {
+ & $Symtest $GameFolder $binary
+ if ($LASTEXITCODE -ne 0) { throw 'Offline loader validation failed.' }
+}
