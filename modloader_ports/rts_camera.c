@@ -676,8 +676,7 @@ static bool register_camera_key(void){
     option.onChange=camera_key_changed;
     return api->AddOption(&option)==DK2ML_OK;
 }
-// symtest supplies an offline symbol address space, not a loaded game module.
-// At runtime additionally require the actual main module and exact PE/call-site bytes.
+// Require the same exact mapped EXE and native call-site bytes in game and symtest.
 static bool verify_114_image(const DK2ML_API *loader){
     { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pRenderer")); if(actual!=(uintptr_t)(image+0x105d3f0)){loader->Log("Camera guard failed: g_pRenderer actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+0x105d3f0));return false;} }
     { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGameClient")); if(actual!=(uintptr_t)(image+0x105d400)){loader->Log("Camera guard failed: g_pGameClient actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+0x105d400));return false;} }
@@ -697,14 +696,22 @@ static bool verify_114_image(const DK2ML_API *loader){
     { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","right")); if(actual!=(uintptr_t)(48)){loader->Log("Camera guard failed: RenderObject2D::right actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(48));return false;} }
     { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","size")); if(actual!=(uintptr_t)(68)){loader->Log("Camera guard failed: RenderObject2D::size actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(68));return false;} }
     if(!loader->IsReplaying){loader->Log("Camera guard failed: IsReplaying");return false;}
+    // SymTest.cpp maps the real EXE with DONT_RESOLVE_DLL_REFERENCES, so
+    // its main process module is symtest.exe, not the mapped game image.
+    // Independently verify the allocation base and image mapping in both hosts.
+    MEMORY_BASIC_INFORMATION mapping={0};
     HMODULE game=GetModuleHandleW(L"DoorKickers2.exe");
-    if(game){
-        if((uintptr_t)game!=image || game!=GetModuleHandleW(NULL)){loader->Log("Camera guard failed: game module identity");return false;}
+    if(!VirtualQuery((const void*)image,&mapping,sizeof mapping) ||
+       (uintptr_t)mapping.AllocationBase!=image || mapping.Type!=MEM_IMAGE ||
+       (game && (uintptr_t)game!=image)){
+        loader->Log("Camera guard failed: mapped game image identity");return false;
+    }
+    {
         const IMAGE_DOS_HEADER *dos=(const void*)image;
-        if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<=0 || dos->e_lfanew>4096)return false;
+        if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<=0 || dos->e_lfanew>4096){loader->Log("Camera guard failed: DOS header");return false;}
         const IMAGE_NT_HEADERS64 *nt=(const void*)(image+dos->e_lfanew);
         if(nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.TimeDateStamp!=0x6b0f18c3 ||
-           nt->OptionalHeader.SizeOfImage!=0x14c6000)return false;
+           nt->OptionalHeader.SizeOfImage!=0x14c6000){loader->Log("Camera guard failed: PE identity");return false;}
         // Exact native call instructions: deployment unit-vector projection,
         // status-row quad update, and action-icon quad update (not bracket).
         static const struct { uintptr_t rva; unsigned char bytes[5]; } sites[]={
@@ -715,7 +722,7 @@ static bool verify_114_image(const DK2ML_API *loader){
         for(unsigned i=0;i<sizeof(sites)/sizeof(sites[0]);++i){
             unsigned char actual[5];
             if(!read_at(image+sites[i].rva,actual,sizeof actual) ||
-               memcmp(actual,sites[i].bytes,sizeof actual))return false;
+               memcmp(actual,sites[i].bytes,sizeof actual)){loader->Log("Camera guard failed: call-site bytes at %llx",(unsigned long long)sites[i].rva);return false;}
         }
     }
     return true;
