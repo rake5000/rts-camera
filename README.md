@@ -2,7 +2,7 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
-The current source targets Door Kickers 2 game build 112 and Modloader API 3. It uses the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
+Door Kickers 2 builds 112 and 113 support camera toggling, orbit, zoom, panning, replay smoothing, Pause on Contact integration, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The plugin uses Modloader API 3 and the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
 
 ## Building
 

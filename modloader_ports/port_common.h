@@ -12,10 +12,9 @@ static R5K_SettingsModule shared_settings;
 static bool supported_image(void) {
     // Verify the version and layout through the loader so its isolated
     // initialization validator can perform these same checks.
-    return api->GetGameVersion() == 112 &&
-        api->GetFieldOffset("GameClient", "m_camera") == 0x107274 &&
+    return api->GetFieldOffset("GameClient", "m_camera") == (camera_113?0x107294:0x107274) &&
         api->GetFieldOffset("GameClient", "m_state") == 0x7e208 &&
-        (uintptr_t)api->ResolveSymbol("GameClient::UpdateCamera") == image + 0x187f70;
+        (uintptr_t)api->ResolveSymbol("GameClient::UpdateCamera") == image + (camera_113?0x1920e0:0x187f70);
 }
 static void settings_changed(const DK2ML_Option *option, void *user) {
     (void)option; (void)user;

@@ -29,6 +29,13 @@ int main(void){
     for(int i=0;i<15;++i)low=rts_ease(low,20,1.0f/30);
     for(int i=0;i<60;++i)high=rts_ease(high,20,1.0f/120);
     assert(near(low,high));assert(rts_ease_yaw(170,-170,0.02f)>170);
+    float replay30=0,replay120=0,replay_v30=0,replay_v120=0;
+    for(int i=0;i<15;++i)replay30=rts_replay_ease(replay30,20,&replay_v30,1.0f/30);
+    for(int i=0;i<60;++i)replay120=rts_replay_ease(replay120,20,&replay_v120,1.0f/120);
+    assert(near(replay30,replay120)&&near(replay_v30,replay_v120));
+    assert(replay30>0&&replay30<low);
+    float yaw_velocity=0;
+    assert(rts_replay_ease_yaw(170,-170,&yaw_velocity,0.02f)>170&&yaw_velocity>0);
     assert(!rts_ground_hit(0,0,0,60,0,1080,0,0,held));
     // Manual pitch shares the same center/ray model used by ground dragging.
     for(int heading=-180;heading<=180;heading+=45)for(int angle=-85;angle<=-25;angle+=15){
