@@ -4,13 +4,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
-// RenderPaths_BatchActionWaypoints calls UpdateRenderData at 0x16feca for
-// the texture selected from the action-icon table. The preceding call at
-// 0x16fd24 draws the waypoint bracket; other sites draw directional geometry.
 // A-D, wait for clear, and the non-directional hold hand (WAIT_IN_PLACE).
 static inline bool upright_gocode(unsigned code) { return code>=1&&code<=6; }
-static inline bool upright_action_glyph(uintptr_t return_rva) {
-    return return_rva == 0x16fecf;
+// The call following the waypoint bracket draws the action-icon texture.
+static inline bool upright_action_glyph(uintptr_t return_rva, bool game_113) {
+    return return_rva == (game_113 ? 0x17a8dd : 0x16fecf);
 }
 static inline void upright_scale_probe(float degrees, float probe[3]) {
     float angle = degrees * 0.017453292519943295f;

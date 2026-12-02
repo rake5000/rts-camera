@@ -26,6 +26,21 @@ static inline float rts_pan_step(float *velocity,float target,float dt){
 }
 static inline float rts_ease(float a,float b,float dt){return a+(b-a)*(1-expf(-12*dt));}
 static inline float rts_ease_yaw(float a,float b,float dt){return rts_wrap(a+rts_wrap(b-a)*(1-expf(-12*dt)));}
+// Critically damped replay motion starts from its current velocity and
+// integrates exactly for a stationary target, independent of frame rate.
+static inline float rts_replay_ease(float value,float target,float *velocity,float dt){
+    if(dt<=0)return value;
+    const float rate=6.0f;
+    const float error=value-target, slope=*velocity+rate*error;
+    const float decay=expf(-rate*dt), next_error=(error+slope*dt)*decay;
+    if(error==0||error*next_error<=0){*velocity=0;return target;}
+    *velocity=(*velocity-rate*slope*dt)*decay;
+    return target+next_error;
+}
+static inline float rts_replay_ease_yaw(float value,float target,float *velocity,float dt){
+    const float nearby_target=value+rts_wrap(target-value);
+    return rts_wrap(rts_replay_ease(value,nearby_target,velocity,dt));
+}
 // Retargeted turns use a cubic with the incoming speed and zero exit speed.
 static inline float rts_turn_travel(float delta,float duration,float initial_speed,
     float t,float *speed){

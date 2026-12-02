@@ -1,15 +1,18 @@
 # Tactical Orbit Camera regression requirements
 
-Reference: 14e207a9c051e1e963ea4a48d37a7a1860cebe76 (1.0.11, DK2 1.12). This is an audit reference, not yet an approved replacement for the previously working 1.13 installation. Recover/compare newer source before release.
+Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, recovered working DK2 1.13). Older 1.12 evidence is historical only.
 
 ## Input and movement
 
 - Default Caps Lock (rebindable, unmodified non-repeat press) toggles free and locked viewing angles around the same ground anchor. Preserve free yaw/pitch on return; locked yaw snaps relative to initial heading, and locked zoom uses native height bounds.
-- Q/E turn 45 degrees in free view; repeated turns accumulate, preserving compatible angular velocity. Shift uses faster rotation (0.45 vs 0.75 seconds nominal). Alt+Home resets initial orientation over one second.
+- Q/E turn 45 degrees in free view; repeated turns accumulate, preserving compatible angular velocity. Shift uses faster rotation (0.45 vs 0.75 seconds nominal). Alt+Home resets initial orientation over one second (two seconds in replay).
 - Wheel zoom uses 0.85 per notch; Ctrl bypasses interception. Middle drag pans around a fixed ground hit; Alt+middle drag rotates/tilts in free view. Switching to Alt during a pan transitions to rotation.
-- WASD smooth ground pan, Shift precision (0.4 speed), Ctrl bypass. Smooth mouse drag default on, settle within 0.10 seconds.
+- WASD smooth ground pan, Shift precision (0.4 speed), Ctrl bypass. Smooth mouse drag default on, settle within 0.10 seconds in live play. Replay always uses stronger velocity-based smoothing, even when live smoothing is disabled; settle within 2 seconds.
 - Preserve native forwarding exactly once for unconsumed events and consumption of matching key/middle releases. No independent permanent window subclass. Release capture on focus loss, cancel, relevant Alt release, disable/editor/mission transitions. Preserve menu/modal capture gating, foreground ownership, map ownership and native-free-camera exclusion.
 - Do not let native camera updates overwrite the authoritative pose; preserve locked-view render-entry correction, native matrix/projection refresh, viewport changes and mission transitions.
+
+- Replay: preserve 1.5 s default/free switch, 2.1 s Q/E turns (1.4 s with Shift), 55% keyboard pan target speed, 3.5 response, velocity continuity on reversal, and replay yaw/pitch/zoom easing. Reset replay velocities on activation, suspension, blocked input and exit from replay. Contact pan lasts 1.5 s in replay versus 0.45 s live.
+- Preserve IsGameMenuOpen gating in modern builds, independent mouse-pan option registration, and the recovered 1.13/1.12 layout guards.
 
 ## Visual behavior
 
@@ -21,7 +24,7 @@ Reference: 14e207a9c051e1e963ea4a48d37a7a1860cebe76 (1.0.11, DK2 1.12). This is 
 
 ## Interoperability
 
-- Keep DLL Rake5000RTSCamera.dll, published mod identity and Workshop ID (verify against installed version), and existing config identity.
+- Keep DLL Rake5000RTSCamera.dll, Tactical Orbit Camera manifest/display identity, and existing config identity. Recovered mod.xml has no ugcId; do not invent one. Preserve any installed Workshop ID on deployment.
 - Preserve Rake5000.Settings.RTSCamera interface, R5K_SETTINGS_API_VERSION and shared mission settings options.
 - Preserve exported bool DK2RTSCamera_PanToContact(float x,float z): main-thread activation, finite input, no direct game memory writes; 0.45 s pan, manual input cancels.
 - Shared Modloader hooks must coexist with QOL camera/render/right-drag behavior. Test replay and map editor exclusion.
@@ -30,6 +33,6 @@ Reference: 14e207a9c051e1e963ea4a48d37a7a1860cebe76 (1.0.11, DK2 1.12). This is 
 
 - Build executes test_rts_math, test_window_bridge, test_upright_icons, test_selection_ring_passes, test_mouse_drag_filter. Extend tests for changed native contracts.
 - Independently verify exact PE identity, symbol bindings, direct field offsets/types, ABI and caller/register evidence before enabling hooks; reject unsupported layouts. Do not infer a uniform address delta.
-- Require symtest exit 0 and exact ready marker: Ready: current camera controls and contact-pan integration.
+- Require symtest exit 0 and exact ready marker: Ready: Tactical Orbit Camera controls and contact-pan integration on 114.
 - Report 1.12/1.13 separately; only package a 1.14 candidate after all native gates and tests pass.
-- In-game test free/locked camera, motion and inputs, visual options, settings persistence, QOL integration, contact pan, replay, editor, resolution and mission changes. After testing remove temporary diagnostics, revalidate and smoke test before release.
+- In-game test free/locked camera, motion and inputs, visual options, settings persistence, QOL integration, contact pan, replay, editor, resolution and mission changes. Preserve recovered removal of selection-ring tracing; after testing remove remaining temporary diagnostics, revalidate and smoke test before release.
