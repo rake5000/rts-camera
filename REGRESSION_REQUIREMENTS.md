@@ -36,3 +36,9 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 - Require symtest exit 0 and exact ready marker: Ready: Tactical Orbit Camera controls and contact-pan integration on 114.
 - Report 1.12/1.13 separately; only package a 1.14 candidate after all native gates and tests pass.
 - In-game test free/locked camera, motion and inputs, visual options, settings persistence, QOL integration, contact pan, replay, editor, resolution and mission changes. Preserve recovered removal of selection-ring tracing; after testing remove remaining temporary diagnostics, revalidate and smoke test before release.
+
+## Silent update regression (114-B)
+
+- Preserve the exact recovered 1.13 behavior and the separately validated 114-A bindings. The integer game version 114 is insufficient to identify a native image. Select the corresponding mapped PE identity before using any native RVA.
+- Private central evidence run 46900790469 and focused camera run 46902886448 establish named locations, unchanged selected type layouts, and the changed camera-specific call contexts. 114-B status row retains R15 index but uses RSI count (not 114-A RDI); the bracket and action-icon calls must remain distinct. Only substitute the deployment unit-X probe, not the origin or other projection calls.
+- Validate the exact EXE/PDB hash pair and native guard bytes, all four build paths, and exact source/validation/DLL hashes in the development receipt. No artifact for one 114 identity may be installed on another. Offline validation does not establish in-game rendering or multi-mod coexistence.

@@ -4,13 +4,21 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+// Internal exact-build identifiers, not additional game version numbers.
+enum { CAMERA_BUILD_114_A=114, CAMERA_BUILD_114_B=11402 };
+static inline unsigned camera_114_variant(uint32_t timestamp,uint32_t image_size) {
+    if(timestamp==0x6b0f18c3 && image_size==0x14c6000)return CAMERA_BUILD_114_A;
+    if(timestamp==0x6b0fe9fc && image_size==0x14a5000)return CAMERA_BUILD_114_B;
+    return 0;
+}
 // A-D, wait for clear, and the non-directional hold hand (WAIT_IN_PLACE).
 static inline bool upright_gocode(unsigned code) { return code>=1&&code<=6; }
 // The call following the waypoint bracket draws the action-icon texture.
 static inline bool upright_action_glyph(uintptr_t return_rva, unsigned version) {
     return (version==112 && return_rva==0x16fecf) ||
            (version==113 && return_rva==0x17a8dd) ||
-           (version==114 && return_rva==0x17aa0d);
+           (version==CAMERA_BUILD_114_A && return_rva==0x17aa0d) ||
+           (version==CAMERA_BUILD_114_B && return_rva==0x16f64b);
 }
 static inline void upright_scale_probe(float degrees, float probe[3]) {
     float angle = degrees * 0.017453292519943295f;

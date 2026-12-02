@@ -14,7 +14,7 @@ static bool supported_image(void) {
     // initialization validator can perform these same checks.
     return api->GetFieldOffset("GameClient", "m_camera") == (camera_113?0x107294:0x107274) &&
         api->GetFieldOffset("GameClient", "m_state") == 0x7e208 &&
-        (uintptr_t)api->ResolveSymbol("GameClient::UpdateCamera") == image + native_rva(0x187f70,0x1920e0,0x1924d0);
+        (uintptr_t)api->ResolveSymbol("GameClient::UpdateCamera") == image + native_rva(0x187f70,0x1920e0,0x1924d0,0x187f60);
 }
 static void settings_changed(const DK2ML_Option *option, void *user) {
     (void)option; (void)user;
@@ -66,7 +66,7 @@ static int configure(const DK2ML_API *loader, const char *label, const char *des
 static bool hook_named(const char *name, uintptr_t expected_rva,
     DK2ML_PreFn pre, DK2ML_PostFn post) {
     void *target = api->ResolveSymbol(name);
-    if (!target || (uintptr_t)target != image + expected_rva) return false;
+    if (!target || (uintptr_t)target != image + expected_rva) {api->Log("Camera binding failed: %s",name);return false;}
     return api->CreateSafeHook(target, pre, post, NULL) == DK2ML_OK &&
         api->EnableHook(target) == DK2ML_OK;
 }

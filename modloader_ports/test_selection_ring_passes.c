@@ -9,11 +9,11 @@ int main(void){
  static DK2ML_API fake;fake.Log=quiet;api=&fake;active=enabled=true;
  render_origin_offset=24;render_quad_offset=92;render_dirty_offset=16;
  float anchor[3]={3,.05f,7};memcpy(object+24,anchor,12);
- for(unsigned version=112;version<=114;++version){
-  camera_113=version>=113;camera_114=version==114;
+ for(unsigned variant=112;variant<=115;++variant){
+  camera_113=variant>=113;camera_114=variant>=114;camera_114b=variant==115;
   fixed_ring_size=true;
-  uintptr_t renderer_slot=camera_114?0x105d3f0:camera_113?0x105d3e0:0xff0e98;
-  uintptr_t endpoint=camera_114?0x1067438:camera_113?0x1067418:0x1378d48;
+  uintptr_t renderer_slot=camera_114b?0x1039c50:camera_114?0x105d3f0:camera_113?0x105d3e0:0xff0e98;
+  uintptr_t endpoint=camera_114b?0x1044a08:camera_114?0x1067438:camera_113?0x1067418:0x1378d48;
   *(uintptr_t*)(world+renderer_slot)=(uintptr_t)renderer;
   memcpy(renderer+(camera_114?0x88c:camera_113?0x888:0x840),ids,sizeof ids);
   *(uint32_t*)(world+endpoint)=0;
@@ -31,7 +31,7 @@ int main(void){
   *(uint32_t*)(world+endpoint)=99;assert(ring_texture_kind((uintptr_t)object)==2);
   *(uint32_t*)(object+8)=ids[0];fixed_ring_size=false;DK2ML_Regs off={0};off.rcx=(uintptr_t)object;letter_quad_pre(&off,NULL);assert(!off.scratch[2]);
  }
- camera_113=camera_114=false;
+ camera_113=camera_114=camera_114b=false;
  puts("PASS: actual ring classifier and render hooks fix unselected/selected/highlight textures at multiple native scales; preserve anchor, UV/color, endpoint and disabled behavior");
  // The editor can share the running state and map with normal gameplay.
  unsigned char *client=calloc(1,0x108000);assert(client);
@@ -91,6 +91,38 @@ int main(void){
  assert(pose[248]==0xa5&&pose[252]==0&&pose[372]==0xa5);
  for(unsigned i=352;i<360;i++)assert(pose[i]==0);
  assert(pose[348]==0xa5&&pose[360]==0xa5);
+ // 114-B uses different slots but the same field layout.
+ camera_114b=true;editor_slot=image+0x80bf00;
+ *(uintptr_t*)(world+0x1039c60)=(uintptr_t)client;
+ assert(context(&current,&map)&&current==(uintptr_t)client&&map==123);
+ *(uintptr_t*)editor_slot=1;assert(!context(&current,&map));*(uintptr_t*)editor_slot=0;
+ memset(pose,0xa5,sizeof pose);put_pose((uintptr_t)pose);
+ assert(pose[248]==0xa5&&pose[252]==0&&pose[372]==0xa5);
+ for(unsigned i=352;i<360;i++)assert(pose[i]==0);
+ assert(pose[348]==0xa5&&pose[360]==0xa5);
+ // Exercise actual status and deployment hooks, including B's changed count
+ // register. The other register deliberately contains a misleading count.
+ status_render.valid=true;status_render.foot[0]=3;status_render.foot[1]=0;status_render.foot[2]=7;
+ yaw=0;status_at_feet=true;keep_icons_upright=true;
+ for(unsigned variant=112;variant<=115;++variant){
+  camera_113=variant>=113;camera_114=variant>=114;camera_114b=variant==115;
+  const uintptr_t status_sites[]={0x16a862,0x176db7,0x176ee7,0x16a2d6};
+  const uintptr_t deploy_sites[]={0x11eed2,0x1265c4,0x126b66,0x11dc5b};
+  uintptr_t caller=image+status_sites[variant-112];DK2ML_Regs regs={0};regs.stack=(void*)&caller;regs.r15=1;
+  bool use_rdi=variant==113||variant==114;regs.rdi=use_rdi?3:99;regs.rsi=use_rdi?99:3;
+  float initial_size[2]={.4f,.4f};memcpy(object+68,initial_size,8);memcpy(object+24,anchor,12);
+  prepare_trooper_status(&regs,(uintptr_t)object);
+  float new_size[2],new_origin[3];memcpy(new_size,object+68,8);memcpy(new_origin,object+24,12);
+  assert(fabsf(new_size[0]-.26f)<.0001f&&fabsf(new_origin[0]-3)<.0001f&&fabsf(new_origin[2]-7.3f)<.0001f);
+  caller++;memcpy(object+68,initial_size,8);prepare_trooper_status(&regs,(uintptr_t)object);
+  assert(!memcmp(object+68,initial_size,8));
+  float original_probe[3]={1,0,0};caller=image+deploy_sites[variant-112];regs.r8=(uintptr_t)original_probe;yaw=90;
+  assert(deployment_scale_pre(&regs,NULL)==DK2ML_CALL_ORIGINAL);
+  assert(regs.r8==(uintptr_t)deployment_scale_probe&&fabsf(deployment_scale_probe[0])<.0001f&&fabsf(deployment_scale_probe[2]+1)<.0001f);
+  caller++;regs.r8=(uintptr_t)original_probe;deployment_scale_pre(&regs,NULL);assert(regs.r8==(uintptr_t)original_probe);
+  yaw=0;
+ }
+ puts("PASS: four exact-build status-row register and deployment caller contracts");
  free(client);
  free(world);return 0;
 }
