@@ -679,27 +679,27 @@ static bool register_camera_key(void){
 // symtest supplies an offline symbol address space, not a loaded game module.
 // At runtime additionally require the actual main module and exact PE/call-site bytes.
 static bool verify_114_image(const DK2ML_API *loader){
-    if((uintptr_t)loader->ResolveSymbol("g_pRenderer")!=image+0x105d3f0 ||
-       (uintptr_t)loader->ResolveSymbol("g_pGameClient")!=image+0x105d400 ||
-       (uintptr_t)loader->ResolveSymbol("g_pGameGUI")!=image+0x10315d8 ||
-       (uintptr_t)loader->ResolveSymbol("g_pGUIManager")!=image+0x1030940 ||
-       (uintptr_t)loader->ResolveSymbol("WndProc")!=image+0x24e2b0 ||
-       loader->GetFieldOffset("GameClient","m_state")!=0x7e208 ||
-       loader->GetFieldOffset("Entity_Common","m_origin")!=0x6c ||
-       loader->GetFieldOffset("Camera","m_impulse")!=0 ||
-       loader->GetFieldOffset("Camera","m_pos")!=12 ||
-       loader->GetFieldOffset("Camera","m_rotAngles")!=36 ||
-       loader->GetFieldOffset("Camera","m_minHeight")!=112 ||
-       loader->GetTypeSize("Camera")!=376 ||
-       loader->GetFieldOffset("RenderObject2D","texture")!=8 ||
-       loader->GetFieldOffset("RenderObject2D","flags")!=20 ||
-       loader->GetFieldOffset("RenderObject2D","forward")!=36 ||
-       loader->GetFieldOffset("RenderObject2D","right")!=48 ||
-       loader->GetFieldOffset("RenderObject2D","size")!=68 ||
-       !loader->IsReplaying)return false;
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pRenderer")); if(actual!=(uintptr_t)(image+0x105d3f0)){loader->Log("Camera guard failed: g_pRenderer actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+0x105d3f0));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGameClient")); if(actual!=(uintptr_t)(image+0x105d400)){loader->Log("Camera guard failed: g_pGameClient actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+0x105d400));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGameGUI")); if(actual!=(uintptr_t)(image+0x10315d8)){loader->Log("Camera guard failed: g_pGameGUI actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+0x10315d8));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGUIManager")); if(actual!=(uintptr_t)(image+0x1030940)){loader->Log("Camera guard failed: g_pGUIManager actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+0x1030940));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("WndProc")); if(actual!=(uintptr_t)(image+0x24e2b0)){loader->Log("Camera guard failed: WndProc actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+0x24e2b0));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("GameClient","m_state")); if(actual!=(uintptr_t)(0x7e208)){loader->Log("Camera guard failed: GameClient::m_state actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(0x7e208));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("Entity_Common","m_origin")); if(actual!=(uintptr_t)(0x6c)){loader->Log("Camera guard failed: Entity_Common::m_origin actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(0x6c));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("Camera","m_impulse")); if(actual!=(uintptr_t)(0)){loader->Log("Camera guard failed: Camera::m_impulse actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(0));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("Camera","m_pos")); if(actual!=(uintptr_t)(12)){loader->Log("Camera guard failed: Camera::m_pos actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(12));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("Camera","m_rotAngles")); if(actual!=(uintptr_t)(36)){loader->Log("Camera guard failed: Camera::m_rotAngles actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(36));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("Camera","m_minHeight")); if(actual!=(uintptr_t)(112)){loader->Log("Camera guard failed: Camera::m_minHeight actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(112));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetTypeSize("Camera")); if(actual!=(uintptr_t)(376)){loader->Log("Camera guard failed: Camera actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(376));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","texture")); if(actual!=(uintptr_t)(8)){loader->Log("Camera guard failed: RenderObject2D::texture actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(8));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","flags")); if(actual!=(uintptr_t)(20)){loader->Log("Camera guard failed: RenderObject2D::flags actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(20));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","forward")); if(actual!=(uintptr_t)(36)){loader->Log("Camera guard failed: RenderObject2D::forward actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(36));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","right")); if(actual!=(uintptr_t)(48)){loader->Log("Camera guard failed: RenderObject2D::right actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(48));return false;} }
+    { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","size")); if(actual!=(uintptr_t)(68)){loader->Log("Camera guard failed: RenderObject2D::size actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(68));return false;} }
+    if(!loader->IsReplaying){loader->Log("Camera guard failed: IsReplaying");return false;}
     HMODULE game=GetModuleHandleW(L"DoorKickers2.exe");
     if(game){
-        if((uintptr_t)game!=image || game!=GetModuleHandleW(NULL))return false;
+        if((uintptr_t)game!=image || game!=GetModuleHandleW(NULL)){loader->Log("Camera guard failed: game module identity");return false;}
         const IMAGE_DOS_HEADER *dos=(const void*)image;
         if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<=0 || dos->e_lfanew>4096)return false;
         const IMAGE_NT_HEADERS64 *nt=(const void*)(image+dos->e_lfanew);
@@ -762,7 +762,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         loader->GetFieldOffset("List<GUI::Item *>","m_list")!=8 ||
         loader->GetFieldOffset("List<GUI::Item *>","m_elements")!=16 ||
         loader->GetFieldOffset("GameGUI","m_pChatBox")!=(camera_113?0xf8:0xf0) ||
-        (camera_113&&!loader->IsGameMenuOpen)) return 1;
+        (camera_113&&!loader->IsGameMenuOpen)) {loader->Log("Camera guard failed: shared native layout/symbol checks");return 1;}
     if (
         configure(loader, "Enable RTS camera controls", "Smooth RTS camera with Q/E turns, Alt+middle orbit and Shift precision panning.") ||
         !register_camera_key() ||
@@ -771,7 +771,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !install_upright_icons() ||
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
         !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40), locked_render_pre, NULL) ||
-        api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) return 1;
+        api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
     shared_settings.draw=draw_camera_settings;
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
