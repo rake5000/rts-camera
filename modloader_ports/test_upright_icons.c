@@ -83,16 +83,22 @@ int main(void) {
         assert(probe[1]==0);
         assert(close_to(probe[0]*probe[0]+probe[2]*probe[2],1));
     }
-    assert(upright_action_glyph(0x16fecf, false));
-    assert(upright_action_glyph(0x17a8dd, true));
-    assert(!upright_action_glyph(0x16fecf, true));
-    assert(!upright_action_glyph(0x17a8dd, false));
-    assert(!upright_action_glyph(0x17a74b, true));
-    assert(!upright_action_glyph(0x17ab10, true));
+    assert(upright_action_glyph(0x16fecf, 112));
+    assert(upright_action_glyph(0x17a8dd, 113));
+    assert(!upright_action_glyph(0x16fecf, 113));
+    assert(!upright_action_glyph(0x17a8dd, 112));
+    assert(!upright_action_glyph(0x17a74b, 113));
+    assert(!upright_action_glyph(0x17ab10, 113));
     const uintptr_t excluded[] = {0x16e033,0x16e1d0,0x16ec1f,0x16ede9,
         0x16f179,0x16f35d,0x16fd29,0,0x16fed0};
     for (unsigned i=0;i<sizeof(excluded)/sizeof(excluded[0]);++i)
-        assert(!upright_action_glyph(excluded[i], false));
+        assert(!upright_action_glyph(excluded[i], 112));
+    assert(upright_action_glyph(0x17aa0d,114));
+    assert(!upright_action_glyph(0x17a87b,114)); // waypoint bracket
+    assert(!upright_action_glyph(0x17ac40,114)); // other geometry
+    assert(!upright_action_glyph(0x17a8dd,114));
+    assert(!upright_action_glyph(0x17aa0d,113));
+    assert(!upright_action_glyph(0x17aa0d,115));
     float anchor[3]={12,2,37};
     for(int heading=0;heading<=360;heading+=45)
         for(int tilt=-90;tilt<=-30;tilt+=15)

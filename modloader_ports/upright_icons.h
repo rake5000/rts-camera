@@ -7,8 +7,10 @@
 // A-D, wait for clear, and the non-directional hold hand (WAIT_IN_PLACE).
 static inline bool upright_gocode(unsigned code) { return code>=1&&code<=6; }
 // The call following the waypoint bracket draws the action-icon texture.
-static inline bool upright_action_glyph(uintptr_t return_rva, bool game_113) {
-    return return_rva == (game_113 ? 0x17a8dd : 0x16fecf);
+static inline bool upright_action_glyph(uintptr_t return_rva, unsigned version) {
+    return (version==112 && return_rva==0x16fecf) ||
+           (version==113 && return_rva==0x17a8dd) ||
+           (version==114 && return_rva==0x17aa0d);
 }
 static inline void upright_scale_probe(float degrees, float probe[3]) {
     float angle = degrees * 0.017453292519943295f;

@@ -9,13 +9,13 @@ int main(void){
  static DK2ML_API fake;fake.Log=quiet;api=&fake;active=enabled=true;
  render_origin_offset=24;render_quad_offset=92;render_dirty_offset=16;
  float anchor[3]={3,.05f,7};memcpy(object+24,anchor,12);
- for(unsigned version=112;version<=113;++version){
-  camera_113=version==113;
+ for(unsigned version=112;version<=114;++version){
+  camera_113=version>=113;camera_114=version==114;
   fixed_ring_size=true;
-  uintptr_t renderer_slot=camera_113?0x105d3e0:0xff0e98;
-  uintptr_t endpoint=camera_113?0x1067418:0x1378d48;
+  uintptr_t renderer_slot=camera_114?0x105d3f0:camera_113?0x105d3e0:0xff0e98;
+  uintptr_t endpoint=camera_114?0x1067438:camera_113?0x1067418:0x1378d48;
   *(uintptr_t*)(world+renderer_slot)=(uintptr_t)renderer;
-  memcpy(renderer+(camera_113?0x888:0x840),ids,sizeof ids);
+  memcpy(renderer+(camera_114?0x88c:camera_113?0x888:0x840),ids,sizeof ids);
   *(uint32_t*)(world+endpoint)=0;
   // Exercise the actual pre/post render hook for all three native ring textures.
   for(int state=0;state<3;++state)for(int width=1;width<=12;++width){
@@ -31,7 +31,7 @@ int main(void){
   *(uint32_t*)(world+endpoint)=99;assert(ring_texture_kind((uintptr_t)object)==2);
   *(uint32_t*)(object+8)=ids[0];fixed_ring_size=false;DK2ML_Regs off={0};off.rcx=(uintptr_t)object;letter_quad_pre(&off,NULL);assert(!off.scratch[2]);
  }
- camera_113=false;
+ camera_113=camera_114=false;
  puts("PASS: actual ring classifier and render hooks fix unselected/selected/highlight textures at multiple native scales; preserve anchor, UV/color, endpoint and disabled behavior");
  // The editor can share the running state and map with normal gameplay.
  unsigned char *client=calloc(1,0x108000);assert(client);
@@ -83,6 +83,14 @@ int main(void){
  assert(pose[348]==0xa5&&pose[360]==0xa5);
  *(uintptr_t*)(world+0x105d3f0)=(uintptr_t)client;
  assert(context(&current,&map)&&current==(uintptr_t)client&&map==123);
+ // The 1.14 layout remains the recovered 1.13 layout but global slots differ.
+ camera_114=true;editor_slot=image+0x82f6a0;
+ *(uintptr_t*)(world+0x105d400)=(uintptr_t)client;
+ assert(context(&current,&map)&&current==(uintptr_t)client&&map==123);
+ memset(pose,0xa5,sizeof pose);put_pose((uintptr_t)pose);
+ assert(pose[248]==0xa5&&pose[252]==0&&pose[372]==0xa5);
+ for(unsigned i=352;i<360;i++)assert(pose[i]==0);
+ assert(pose[348]==0xa5&&pose[360]==0xa5);
  free(client);
  free(world);return 0;
 }

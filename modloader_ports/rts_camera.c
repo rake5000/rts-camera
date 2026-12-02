@@ -12,9 +12,13 @@
 __declspec(dllexport) const char *AUTHOR="Rake5000";
 __declspec(dllexport) const char *DESCRIPTION="Caps Lock switches cameras; Q/E turn 45 degrees; Alt+middle drag smoothly rotates and tilts; wheel zoom; smooth WASD ground pan; Alt+Home resets orientation.";
 static uintptr_t image;
-static bool camera_113;
+// The 1.13 field layout is also used by 1.14; RVAs are build-specific.
+static bool camera_113, camera_114;
+static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114){
+    return camera_114?v114:camera_113?v113:v112;
+}
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.16-dev", "Rake5000", "", 113);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.17-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -66,7 +70,7 @@ static bool outside_editor(void){
 }
 static bool context(uintptr_t *client,uintptr_t *map){
     uint32_t phase=0;
-    return outside_editor()&&read_at(image+(camera_113?0x105d3f0:0xff0ea8),client,8)&&
+    return outside_editor()&&read_at(image+(native_rva(0xff0ea8,0x105d3f0,0x105d400)),client,8)&&
         read_at(*client+0x7e208,&phase,4)&&phase==8&&
         read_at(*client+0x28,map,8)&&*map;
 }
@@ -79,8 +83,8 @@ static bool input_allowed(HWND window){
     int captures=0;DWORD pid=0;
     if(GetForegroundWindow()!=window||!GetWindowThreadProcessId(window,&pid)||pid!=GetCurrentProcessId()||
         !context(&client,&map)||(camera_113&&api->IsGameMenuOpen())||
-        !read_at(image+(camera_113?0x10315c8:0xfe71a8),&gui,8)||
-        !read_at(image+(camera_113?0x1030930:0xfe7180),&manager,8)||
+        !read_at(image+(native_rva(0xfe71a8,0x10315c8,0x10315d8)),&gui,8)||
+        !read_at(image+(native_rva(0xfe7180,0x1030930,0x1030940)),&manager,8)||
         !read_at(manager+stack_offset+16,&captures,4)||captures<0||captures>99)return false;
     if(captures&&(!read_at(manager+stack_offset+8,&list,8)||!read_at(list+(captures-1)*8,&top,8)||
         !read_at(gui+(camera_113?0xf8:0xf0),&base,8)||top!=base))return false;
@@ -392,7 +396,7 @@ static int window_pre(DK2ML_Regs *regs, void *user) {
 }
 static bool install_window_bridge(void) {
     native_window_proc = (WNDPROC)api->ResolveSymbol("WndProc");
-    if (!native_window_proc) return false;
+    if (!native_window_proc || (camera_114 && (uintptr_t)native_window_proc!=image+0x24e2b0)) return false;
     original_proc = bridge_forward;
     return api->CreateSafeHook((void *)native_window_proc, window_pre, NULL, NULL) == DK2ML_OK &&
         api->EnableHook((void *)native_window_proc) == DK2ML_OK;
@@ -450,12 +454,12 @@ static void ring_size_changed(const DK2ML_Option *option,void *user) {
 static unsigned ring_texture_kind(uintptr_t object) {
     uintptr_t renderer=0;uint32_t texture=0,ids[3]={0},endpoint=0;
     if(!read_at(object+8,&texture,sizeof(texture))||!texture)return 0;
-    if(read_at(image+(camera_113?0x105d3e0:0xff0e98),&renderer,sizeof(renderer))&&
-        read_at(renderer+(camera_113?0x888:0x840),ids,sizeof(ids))&&fixed_ring_texture(texture,ids[0],ids[1],ids[2]))return 1;
+    if(read_at(image+(native_rva(0xff0e98,0x105d3e0,0x105d3f0)),&renderer,sizeof(renderer))&&
+        read_at(renderer+(native_rva(0x840,0x888,0x88c)),ids,sizeof(ids))&&fixed_ring_texture(texture,ids[0],ids[1],ids[2]))return 1;
     // m_selectionTexture[0] is unselected; [1]/[2] selected/highlight.
     // BatchSelectionCircles picks [0] for the ordinary unselected-human pass.
     // MergeActionWaypointFile's defaults/path resource: ignore_path.dds.
-    if(read_at(image+(camera_113?0x1067418:0x1378d48),&endpoint,sizeof(endpoint))&&
+    if(read_at(image+(native_rva(0x1378d48,0x1067418,0x1067438)),&endpoint,sizeof(endpoint))&&
         matching_endpoint_texture(texture,endpoint))return 2;
     return 0;
 }
@@ -478,7 +482,7 @@ static void prepare_trooper_status(DK2ML_Regs *regs,uintptr_t object) {
     // Only the native five-entry trooper status row. Cover/LOS directional
     // batches in this same function have separate call sites.
     if(!status_render.valid||!regs->stack||
-        (uintptr_t)regs->stack[0]!=image+(camera_113?0x176db7:0x16a862))return;
+        (uintptr_t)regs->stack[0]!=image+(native_rva(0x16a862,0x176db7,0x176ee7)))return;
     if(status_at_feet) {
         float size[2],origin[3],adjusted[2];
         if(read_at(object+68,size,sizeof(size))&&upright_status_layout(
@@ -542,7 +546,7 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
         return DK2ML_CALL_ORIGINAL;
     }
     prepare_trooper_status(regs,object);
-    bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_113);
+    bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_114?114:camera_113?113:112);
     if (enabled && keep_icons_upright && active && inside_action_paths &&
         fabsf(yaw) > 30 && action_trace_count < 32) {
         uint32_t texture = 0, flags = 0;
@@ -602,7 +606,7 @@ static _Thread_local float deployment_scale_probe[3];
 static int deployment_scale_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     if (!enabled || !keep_icons_upright || !active || !regs->stack ||
-        (uintptr_t)regs->stack[0] != image + (camera_113?0x1265c4:0x11eed2)) return DK2ML_CALL_ORIGINAL;
+        (uintptr_t)regs->stack[0] != image + (native_rva(0x11eed2,0x1265c4,0x126b66))) return DK2ML_CALL_ORIGINAL;
     upright_scale_probe(yaw, deployment_scale_probe);
     DK2ML_SetArg(regs, 2, (uintptr_t)deployment_scale_probe);
     return DK2ML_CALL_ORIGINAL;
@@ -611,7 +615,7 @@ static bool install_upright_icons(void) {
     render_origin_offset = api->GetFieldOffset("RenderObject2D", "origin");
     render_quad_offset = api->GetFieldOffset("RenderObject2D", "quad");
     render_dirty_offset = api->GetFieldOffset("RenderObject2D", "bNeedsUpdate");
-    if (api->GetFieldOffset("GameRenderer","m_selectionTexture") != (camera_113?0x888:0x840) ||
+    if (api->GetFieldOffset("GameRenderer","m_selectionTexture") != (int)native_rva(0x840,0x888,0x88c) ||
         render_origin_offset != 24 || render_quad_offset != 92 || render_dirty_offset != 16 ||
         api->GetTypeSize("Render2D::Quad") != 96) return false;
     fixed_ring_size=GetPrivateProfileIntW(L"Camera",L"FixedSelectionRingSize",1,settings_path)!=0;
@@ -637,11 +641,11 @@ static bool install_upright_icons(void) {
     ring.onChange=ring_size_changed;
     if(api->AddOption(&ring)!=DK2ML_OK)return false;
     return api->AddOption(&option) == DK2ML_OK &&
-        hook_named("GameGUI::ConvertMapToGUICoords", camera_113?0x1091c0:0x0fb3a0, deployment_scale_pre, NULL) &&
-        hook_named("RenderPaths_BatchActionWaypoints", camera_113?0x178510:0x16d9e0, action_paths_pre, action_paths_post) &&
-        hook_named("BatchLOSBlockerAndCoverAndROE", camera_113?0x176150:0x1699c0, status_batch_pre, status_batch_post) &&
-        hook_named("BatchGoCodeIcon", camera_113?0x178240:0x16d6b0, letter_batch_pre, letter_batch_post) &&
-        hook_named("RenderObject2D::UpdateRenderData", camera_113?0x1b9770:0x1acc30, letter_quad_pre, letter_quad_post);
+        hook_named("GameGUI::ConvertMapToGUICoords", native_rva(0x0fb3a0,0x1091c0,0x1096f0), deployment_scale_pre, NULL) &&
+        hook_named("RenderPaths_BatchActionWaypoints", native_rva(0x16d9e0,0x178510,0x178640), action_paths_pre, action_paths_post) &&
+        hook_named("BatchLOSBlockerAndCoverAndROE", native_rva(0x1699c0,0x176150,0x176280), status_batch_pre, status_batch_post) &&
+        hook_named("BatchGoCodeIcon", native_rva(0x16d6b0,0x178240,0x178370), letter_batch_pre, letter_batch_post) &&
+        hook_named("RenderObject2D::UpdateRenderData", native_rva(0x1acc30,0x1b9770,0x1b9e50), letter_quad_pre, letter_quad_post);
 }
 static bool register_mouse_pan(void){
     smooth_mouse_pan=GetPrivateProfileIntW(L"Camera",L"SmoothMousePan",1,settings_path)!=0;
@@ -672,15 +676,61 @@ static bool register_camera_key(void){
     option.onChange=camera_key_changed;
     return api->AddOption(&option)==DK2ML_OK;
 }
+// symtest supplies an offline symbol address space, not a loaded game module.
+// At runtime additionally require the actual main module and exact PE/call-site bytes.
+static bool verify_114_image(const DK2ML_API *loader){
+    if((uintptr_t)loader->ResolveSymbol("g_pRenderer")!=image+0x105d3f0 ||
+       (uintptr_t)loader->ResolveSymbol("g_pGameClient")!=image+0x105d400 ||
+       (uintptr_t)loader->ResolveSymbol("g_pGameGUI")!=image+0x10315d8 ||
+       (uintptr_t)loader->ResolveSymbol("g_pGUIManager")!=image+0x1030940 ||
+       (uintptr_t)loader->ResolveSymbol("WndProc")!=image+0x24e2b0 ||
+       loader->GetFieldOffset("GameClient","m_state")!=0x7e208 ||
+       loader->GetFieldOffset("Entity_Common","m_origin")!=0x6c ||
+       loader->GetFieldOffset("Camera","m_impulse")!=0 ||
+       loader->GetFieldOffset("Camera","m_pos")!=12 ||
+       loader->GetFieldOffset("Camera","m_rotAngles")!=36 ||
+       loader->GetFieldOffset("Camera","m_minHeight")!=112 ||
+       loader->GetTypeSize("Camera")!=376 ||
+       loader->GetFieldOffset("RenderObject2D","texture")!=8 ||
+       loader->GetFieldOffset("RenderObject2D","flags")!=20 ||
+       loader->GetFieldOffset("RenderObject2D","forward")!=36 ||
+       loader->GetFieldOffset("RenderObject2D","right")!=48 ||
+       loader->GetFieldOffset("RenderObject2D","size")!=68 ||
+       !loader->IsReplaying)return false;
+    HMODULE game=GetModuleHandleW(L"DoorKickers2.exe");
+    if(game){
+        if((uintptr_t)game!=image || game!=GetModuleHandleW(NULL))return false;
+        const IMAGE_DOS_HEADER *dos=(const void*)image;
+        if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<=0 || dos->e_lfanew>4096)return false;
+        const IMAGE_NT_HEADERS64 *nt=(const void*)(image+dos->e_lfanew);
+        if(nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.TimeDateStamp!=0x6b0f18c3 ||
+           nt->OptionalHeader.SizeOfImage!=0x14c6000)return false;
+        // Exact native call instructions: deployment unit-vector projection,
+        // status-row quad update, and action-icon quad update (not bracket).
+        static const struct { uintptr_t rva; unsigned char bytes[5]; } sites[]={
+            {0x126b61,{0xe8,0x8a,0x2b,0xfe,0xff}},
+            {0x176ee2,{0xe8,0x69,0x2f,0x04,0x00}},
+            {0x17aa08,{0xe8,0x43,0xf4,0x03,0x00}}
+        };
+        for(unsigned i=0;i<sizeof(sites)/sizeof(sites[0]);++i){
+            unsigned char actual[5];
+            if(!read_at(image+sites[i].rva,actual,sizeof actual) ||
+               memcmp(actual,sites[i].bytes,sizeof actual))return false;
+        }
+    }
+    return true;
+}
 DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInfo *info) {
     (void)info;
     unsigned version=loader->GetGameVersion();
-    if(version!=112&&version!=113)return 1;
-    camera_113=version==113;
-    uintptr_t camera_rva=camera_113?0x1920e0:0x187f70;
+    if(version!=112&&version!=113&&version!=114)return 1;
+    camera_114=version==114;
+    camera_113=version>=113;
+    uintptr_t camera_rva=native_rva(0x187f70,0x1920e0,0x1924d0);
     uintptr_t camera_update=(uintptr_t)loader->ResolveSymbol("GameClient::UpdateCamera");
     if(!camera_update)return 1;
     image=camera_update-camera_rva;
+    if(camera_114 && !verify_114_image(loader))return 1;
     camera_offset=camera_113?0x107294:0x107274;
     viewport_offset=camera_113?0x107584:0x10755c;
     freelook_offset=camera_113?0x107594:0x10756c;
@@ -692,12 +742,12 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
     editor_slot=(uintptr_t)loader->ResolveSymbol("g_pEditor");
     update_view_matrix=(view_fn)loader->ResolveSymbol("Camera::UpdateViewMatrix");
     set_projection=(projection_fn)loader->ResolveSymbol("Camera::SetProjectionPerspective");
-    if (editor_slot!=image+(camera_113?0x82f690:0x7e5ee0) ||
-        (uintptr_t)update_view_matrix!=image+(camera_113?0x1aa560:0x19ee70) ||
-        (uintptr_t)set_projection!=image+(camera_113?0x1aa400:0x19ed10) ||
-        (uintptr_t)loader->ResolveSymbol("g_pGameClient")!=image+(camera_113?0x105d3f0:0xff0ea8) ||
-        (uintptr_t)loader->ResolveSymbol("g_pGameGUI")!=image+(camera_113?0x10315c8:0xfe71a8) ||
-        (uintptr_t)loader->ResolveSymbol("g_pGUIManager")!=image+(camera_113?0x1030930:0xfe7180) ||
+    if (editor_slot!=image+(native_rva(0x7e5ee0,0x82f690,0x82f6a0)) ||
+        (uintptr_t)update_view_matrix!=image+(native_rva(0x19ee70,0x1aa560,0x1aabb0)) ||
+        (uintptr_t)set_projection!=image+(native_rva(0x19ed10,0x1aa400,0x1aaa50)) ||
+        (uintptr_t)loader->ResolveSymbol("g_pGameClient")!=image+(native_rva(0xff0ea8,0x105d3f0,0x105d400)) ||
+        (uintptr_t)loader->ResolveSymbol("g_pGameGUI")!=image+(native_rva(0xfe71a8,0x10315c8,0x10315d8)) ||
+        (uintptr_t)loader->ResolveSymbol("g_pGUIManager")!=image+(native_rva(0xfe7180,0x1030930,0x1030940)) ||
         loader->GetFieldOffset("GameCommon","m_pMap")!=0x28 ||
         loader->GetFieldOffset("GameClient","m_viewport")!=(int)viewport_offset ||
         loader->GetFieldOffset("GameClient","m_freelook")!=(int)freelook_offset ||
@@ -720,7 +770,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !install_window_bridge() ||
         !install_upright_icons() ||
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
-        !hook_named("GameClient::Render", camera_113?0x18e750:0x184cb0, locked_render_pre, NULL) ||
+        !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40), locked_render_pre, NULL) ||
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) return 1;
     shared_settings.draw=draw_camera_settings;
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
