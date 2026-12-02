@@ -18,7 +18,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.18-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.18", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -135,7 +135,7 @@ static bool activate(HWND window){
     initial_pitch=pitch;
     owner=client;map_owner=map;active=true;
     QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&last_counter);
-    log_text(3,"DK2 Tactical Orbit Camera v2.12: active; zoom-linked tilt and ground-plane panning.");
+    log_text(3,"DK2 Tactical Orbit Camera: active; zoom-linked tilt and ground-plane panning.");
     return true;
 }
 static float clamp_stock_zoom(float distance){
@@ -432,8 +432,6 @@ static void frame(const DK2ML_Event *event, void *user) {
 }
 static bool keep_icons_upright = true;
 static _Thread_local bool inside_letter_batch;
-static _Thread_local bool inside_action_paths;
-static unsigned action_trace_count;
 static int render_origin_offset, render_quad_offset, render_dirty_offset;
 
 static void upright_changed(const DK2ML_Option *option, void *user) {
@@ -523,16 +521,6 @@ static void letter_batch_post(DK2ML_Regs *regs, void *user) {
     (void)user;
     inside_letter_batch = regs->scratch[0] != 0;
 }
-static int action_paths_pre(DK2ML_Regs *regs, void *user) {
-    (void)user;
-    regs->scratch[0] = inside_action_paths;
-    inside_action_paths = true;
-    return DK2ML_CALL_ORIGINAL;
-}
-static void action_paths_post(DK2ML_Regs *regs, void *user) {
-    (void)user;
-    inside_action_paths = regs->scratch[0] != 0;
-}
 static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     regs->scratch[0] = 0;
@@ -547,19 +535,6 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     }
     prepare_trooper_status(regs,object);
     bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
-    if (enabled && keep_icons_upright && active && inside_action_paths &&
-        fabsf(yaw) > 30 && action_trace_count < 32) {
-        uint32_t texture = 0, flags = 0;
-        float basis[6] = {0};
-        read_at(object + 8, &texture, sizeof(texture));
-        read_at(object + 20, &flags, sizeof(flags));
-        read_at(object + 36, basis, sizeof(basis));
-        api->Log("Upright trace: caller=%llx texture=%u flags=%x selected=%d forward=%.2f,%.2f,%.2f right=%.2f,%.2f,%.2f",
-            (unsigned long long)(regs->stack ? (uintptr_t)regs->stack[0] - image : 0),
-            texture, flags, inside_letter_batch || action_glyph,
-            basis[0], basis[1], basis[2], basis[3], basis[4], basis[5]);
-        ++action_trace_count;
-    }
     if (enabled && keep_icons_upright && active && (inside_letter_batch || action_glyph) &&
         read_at(object + render_dirty_offset, &dirty, sizeof(dirty)) && dirty) {
         regs->scratch[0] = object;
@@ -640,9 +615,14 @@ static bool install_upright_icons(void) {
     ring.value=&fixed_ring_size;
     ring.onChange=ring_size_changed;
     if(api->AddOption(&ring)!=DK2ML_OK)return false;
+    // The action-icon caller belongs to this audited function. Its separate
+    // hook was needed only for development tracing; retain the identity gate.
+    if ((uintptr_t)api->ResolveSymbol("RenderPaths_BatchActionWaypoints") !=
+        image+native_rva(0x16d9e0,0x178510,0x178640,0x16d130)) {
+        api->Log("Camera binding failed: RenderPaths_BatchActionWaypoints");return false;
+    }
     return api->AddOption(&option) == DK2ML_OK &&
         hook_named("GameGUI::ConvertMapToGUICoords", native_rva(0x0fb3a0,0x1091c0,0x1096f0,0xfae70), deployment_scale_pre, NULL) &&
-        hook_named("RenderPaths_BatchActionWaypoints", native_rva(0x16d9e0,0x178510,0x178640,0x16d130), action_paths_pre, action_paths_post) &&
         hook_named("BatchLOSBlockerAndCoverAndROE", native_rva(0x1699c0,0x176150,0x176280,0x169590), status_batch_pre, status_batch_post) &&
         hook_named("BatchGoCodeIcon", native_rva(0x16d6b0,0x178240,0x178370,0x16cdc0), letter_batch_pre, letter_batch_post) &&
         hook_named("RenderObject2D::UpdateRenderData", native_rva(0x1acc30,0x1b9770,0x1b9e50,0x1aed80), letter_quad_pre, letter_quad_post);
