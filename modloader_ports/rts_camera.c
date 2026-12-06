@@ -6,6 +6,7 @@
 #include <string.h>
 #include "../rts_camera/rts_math.h"
 #include "../rts_camera/focus_pan.h"
+#include "../rts_camera/contact_framing.h"
 #include "upright_icons.h"
 #include "mouse_drag_filter.h"
 
@@ -18,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.18", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.19-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -42,7 +43,8 @@ static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
 static float pitch,tilt_offset,initial_yaw,initial_tilt_offset,camera_fov;
 static float pan_velocity_x,pan_velocity_z;
 static float replay_zoom_velocity,replay_yaw_velocity,replay_pitch_velocity;
-static bool contact_pan;
+static bool contact_pan,contact_framing;
+static float contact_from_zoom,contact_to_zoom,contact_pitch;
 static float contact_from_x,contact_from_z,contact_to_x,contact_to_z,contact_elapsed;
 static bool precision_pan,resetting_tilt,returning_to_free;
 static float turn_elapsed,turn_duration,turn_start_yaw,turn_start_pitch;
@@ -176,8 +178,44 @@ __declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
     if(!enabled||!isfinite(x)||!isfinite(z)||!hooked_window||!activate(hooked_window))return false;
     release_drag();pan_velocity_x=pan_velocity_z=0;
     contact_from_x=anchor_x;contact_from_z=anchor_z;
-    contact_to_x=x;contact_to_z=z;contact_elapsed=0;contact_pan=true;
+    contact_to_x=x;contact_to_z=z;contact_elapsed=0;contact_pan=true;contact_framing=false;
     return true;
+}
+/* New optional 114-B interface. Keep the legacy export and smoothing intact.
+ * The current rendered perspective supplies the actual viewport scale.
+ * Contact framing is a single synchronized pan/zoom, not continuous tracking. */
+__declspec(dllexport) bool DK2RTSCamera_FrameContact(float ex,float ey,float ez,
+        float sx,float sy,float sz,bool allow_zoom){
+    FramePoint enemy={ex,ey,ez},spotter={sx,sy,sz};
+    if(!camera_114b||!enabled||!frame_finite(enemy)||!frame_finite(spotter)||
+       !hooked_window||!activate(hooked_window))return false;
+    /* Do not interrupt an explicit manual camera gesture or angle transition. */
+    if(panning||rotating||drag_settling||turn_duration>0||
+       (locked_view&&fabsf(pitch-initial_pitch)>.01f))return true;
+    uintptr_t camera=owner+camera_offset;
+    float view[16],projection[16],eye[3];
+    if(!read_at(camera+48,view,sizeof view)||!read_at(camera+180,projection,sizeof projection))return false;
+    float max_zoom=locked_view?clamp_stock_zoom(1000000.0f):RTS_MAX_DISTANCE;
+    FrameCamera c;
+    if(!isfinite(max_zoom)||!isfinite(zoom)||
+       !frame_from_view(view,projection,.1,fmax(0,max_zoom-zoom),&c))return false;
+    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    if(fabs(c.eye.x-eye[0])>.05||fabs(c.eye.y-eye[1])>.05||fabs(c.eye.z-eye[2])>.05)return false;
+    FrameResult r;
+    if(!frame_contact(&c,enemy,spotter,allow_zoom,&r))return false;
+    if(fabs(r.dx)+fabs(r.dz)+r.extra<.00001)return true;
+    float x=(float)(anchor_x+r.dx),z=(float)(anchor_z+r.dz),distance=(float)(zoom+r.extra);
+    if(!isfinite(x)||!isfinite(z)||!isfinite(distance))return false;
+    release_drag();pan_velocity_x=pan_velocity_z=0;reset_replay_velocity();
+    contact_from_x=anchor_x;contact_from_z=anchor_z;contact_from_zoom=zoom;
+    contact_to_x=x;contact_to_z=z;contact_to_zoom=distance;contact_pitch=pitch;
+    target_zoom=zoom;target_yaw=yaw;
+    if(!locked_view)tilt_offset=pitch-rts_pitch(zoom);
+    contact_elapsed=0;contact_pan=true;contact_framing=true;
+    return true;
+}
+static void cancel_contact_framing(void){
+    if(contact_pan&&contact_framing){contact_pan=false;contact_framing=false;}
 }
 static bool pan_key(WPARAM k){return k=='W'||k=='A'||k=='S'||k=='D';}
 #include "window_bridge.h"
@@ -204,6 +242,7 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             return 0;
         }
         if(message==WM_MOUSEWHEEL&&!control&&activate(window)){
+            cancel_contact_framing();
             drag_settling=false;
             float steps=(short)HIWORD(wp)/(float)WHEEL_DELTA;
             float requested=target_zoom*powf(0.85f,steps);
@@ -211,6 +250,7 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             return 0;
         }
         if((message==WM_MBUTTONDOWN||message==WM_MBUTTONDBLCLK)&&!control&&activate(window)){
+            cancel_contact_framing();
             release_drag();
             pan_velocity_x=pan_velocity_z=0;
             if(alt&&!locked_view){
@@ -239,6 +279,7 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             last_pointer.x=x;last_pointer.y=y;return 0;
         }
         if(!locked_view&&key_down&&wp==VK_HOME&&alt&&!control&&activate(window)){
+            cancel_contact_framing();
             release_drag();pan_velocity_x=pan_velocity_z=0;
             target_yaw=initial_yaw;tilt_offset=initial_tilt_offset;
             start_turn(rts_wrap(target_yaw-yaw),replay_camera_active()?2.0f:1.0f,true,0);
@@ -246,6 +287,7 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
         }
         if(!locked_view&&key_down&&(wp=='Q'||wp=='E')&&!alt&&!control&&
             !(lp&((LPARAM)1<<30))&&activate(window)){
+            cancel_contact_framing();
             drag_settling=false;
             float step=wp=='Q'?-45.0f:45.0f;
             float remaining=turn_duration>0?turn_remaining:rts_wrap(target_yaw-yaw);
@@ -359,7 +401,14 @@ static bool camera_prepare(void *object){
             float duration=replay?1.5f:0.45f;
             anchor_x=focus_pan_position(contact_from_x,contact_to_x,contact_elapsed,duration);
             anchor_z=focus_pan_position(contact_from_z,contact_to_z,contact_elapsed,duration);
-            if(contact_elapsed>=duration)contact_pan=false;
+            if(contact_framing){
+                zoom=focus_pan_position(contact_from_zoom,contact_to_zoom,contact_elapsed,duration);
+                target_zoom=zoom;pitch=contact_pitch;
+                // The ordinary zoom-linked pitch offset must not undo the
+                // fixed-orientation framing during or after the transition.
+                if(!locked_view)tilt_offset=pitch-rts_pitch(zoom);
+            }
+            if(contact_elapsed>=duration){contact_pan=false;contact_framing=false;}
         }
     }else {contact_pan=false;release_drag();turn_duration=0;pan_velocity_x=pan_velocity_z=0;reset_replay_velocity();target_yaw=yaw;target_zoom=zoom;}
     uintptr_t camera=client+camera_offset;

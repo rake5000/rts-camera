@@ -10,6 +10,7 @@ if ($LASTEXITCODE -ne 0) { throw 'RTS Camera build failed.' }
 
 $tests=@(
  'rts_camera/test_rts_math.c',
+ 'rts_camera/test_contact_framing.c',
  'modloader_ports/test_window_bridge.c',
  'modloader_ports/test_upright_icons.c',
  'modloader_ports/test_selection_ring_passes.c',
