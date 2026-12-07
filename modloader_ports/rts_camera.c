@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.19-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.20-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -184,8 +184,9 @@ __declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
 /* New optional 114-B interface. Keep the legacy export and smoothing intact.
  * The current rendered perspective supplies the actual viewport scale.
  * Contact framing is a single synchronized pan/zoom, not continuous tracking. */
-__declspec(dllexport) bool DK2RTSCamera_FrameContact(float ex,float ey,float ez,
-        float sx,float sy,float sz,bool allow_zoom){
+__declspec(dllexport) bool DK2RTSCamera_FrameContactMode(float ex,float ey,float ez,
+        float sx,float sy,float sz,bool allow_zoom,int mode){
+    if(mode<FRAME_MINIMUM||mode>FRAME_ENEMY_FOCUSED)return false;
     FramePoint enemy={ex,ey,ez},spotter={sx,sy,sz};
     if(!camera_114b||!enabled||!frame_finite(enemy)||!frame_finite(spotter)||
        !hooked_window||!activate(hooked_window))return false;
@@ -202,7 +203,7 @@ __declspec(dllexport) bool DK2RTSCamera_FrameContact(float ex,float ey,float ez,
     rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
     if(fabs(c.eye.x-eye[0])>.05||fabs(c.eye.y-eye[1])>.05||fabs(c.eye.z-eye[2])>.05)return false;
     FrameResult r;
-    if(!frame_contact(&c,enemy,spotter,allow_zoom,&r))return false;
+    if(!frame_contact_mode(&c,enemy,spotter,allow_zoom,mode,&r))return false;
     if(fabs(r.dx)+fabs(r.dz)+r.extra<.00001)return true;
     float x=(float)(anchor_x+r.dx),z=(float)(anchor_z+r.dz),distance=(float)(zoom+r.extra);
     if(!isfinite(x)||!isfinite(z)||!isfinite(distance))return false;
@@ -213,6 +214,11 @@ __declspec(dllexport) bool DK2RTSCamera_FrameContact(float ex,float ey,float ez,
     if(!locked_view)tilt_offset=pitch-rts_pitch(zoom);
     contact_elapsed=0;contact_pan=true;contact_framing=true;
     return true;
+}
+/* Preserve the exact old ABI and behavior for existing Gameplay Tweaks. */
+__declspec(dllexport) bool DK2RTSCamera_FrameContact(float ex,float ey,float ez,
+        float sx,float sy,float sz,bool allow_zoom){
+    return DK2RTSCamera_FrameContactMode(ex,ey,ez,sx,sy,sz,allow_zoom,FRAME_MINIMUM);
 }
 static void cancel_contact_framing(void){
     if(contact_pan&&contact_framing){contact_pan=false;contact_framing=false;}
