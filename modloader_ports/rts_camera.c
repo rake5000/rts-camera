@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.21-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.22-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -46,6 +46,8 @@ static float replay_zoom_velocity,replay_yaw_velocity,replay_pitch_velocity;
 static bool contact_pan,contact_framing;
 static float contact_from_zoom,contact_to_zoom,contact_pitch;
 static float contact_from_x,contact_from_z,contact_to_x,contact_to_z,contact_elapsed;
+/* TEMPORARY: bounded per-contact trace; does not drive camera state. */
+static struct { unsigned serial,sample; ULONGLONG started; bool pending; const char *path; } toc_diag;
 static bool precision_pan,resetting_tilt,returning_to_free;
 static float turn_elapsed,turn_duration,turn_start_yaw,turn_start_pitch;
 static float turn_delta,turn_remaining,turn_speed,turn_initial_speed;
@@ -103,6 +105,7 @@ static void release_drag(void){
     if(GetCapture()==hooked_window)ReleaseCapture();
 }
 static void suspend_camera(void){
+    if(toc_diag.pending){api->Log("TOCCAM #%u trace ended: camera suspended",toc_diag.serial);toc_diag.pending=false;}
     if(panning||rotating)release_drag();
     drag_settling=false;
     active=false;
@@ -172,6 +175,29 @@ static bool ground_at(HWND window,float x,float y,float hit[2]){
     RECT r;if(!GetClientRect(window,&r))return false;
     return rts_ground_hit_lens(anchor_x,anchor_z,yaw,zoom,pitch,camera_fov,r.right-r.left,r.bottom-r.top,x,y,hit);
 }
+static bool toc_diag_reject(const char *reason){
+    api->Log("TOCCAM adaptive rejected: %s",reason);
+    return false;
+}
+static void toc_diag_queue(const char *path){
+    ++toc_diag.serial;toc_diag.sample=0;toc_diag.started=GetTickCount64();
+    toc_diag.pending=true;toc_diag.path=path;
+    api->Log("TOCCAM #%u queued path=%s anchor=(%.4f,%.4f) zoom=%.4f pitch=%.4f yaw=%.4f target=(%.4f,%.4f) target_zoom=%.4f",
+        toc_diag.serial,path,anchor_x,anchor_z,zoom,pitch,yaw,contact_to_x,contact_to_z,contact_framing?contact_to_zoom:zoom);
+}
+static void toc_diag_poll(uintptr_t camera){
+    static const ULONGLONG times[]={250,750,1500};
+    if(!toc_diag.pending)return;
+    ULONGLONG elapsed=GetTickCount64()-toc_diag.started;
+    if(elapsed<times[toc_diag.sample])return;
+    float eye[3],view[16],projection[16];
+    api->Log("TOCCAM #%u after path=%s elapsed=%llu anchor=(%.4f,%.4f) zoom=%.4f target_zoom=%.4f pitch=%.4f yaw=%.4f pan=%d framing=%d transition_elapsed=%.4f",
+        toc_diag.serial,toc_diag.path,(unsigned long long)elapsed,anchor_x,anchor_z,zoom,target_zoom,pitch,yaw,(int)contact_pan,(int)contact_framing,contact_elapsed);
+    if(read_at(camera+24,eye,sizeof eye)&&read_at(camera+48,view,sizeof view)&&read_at(camera+180,projection,sizeof projection))
+        api->Log("TOCCAM #%u actual eye=(%.4f,%.4f,%.4f) projection=(%.5f,%.5f) view=(%.5f %.5f %.5f %.5f; %.5f %.5f %.5f %.5f; %.5f %.5f %.5f %.5f)",
+            toc_diag.serial,eye[0],eye[1],eye[2],projection[0],projection[5],view[0],view[1],view[2],view[3],view[4],view[5],view[6],view[7],view[8],view[9],view[10],view[11]);
+    if(++toc_diag.sample>=sizeof times/sizeof times[0])toc_diag.pending=false;
+}
 // Optional main-thread interface for the native enemy-contact mod. No hooks or
 // game memory writes occur here; camera_update owns the normal camera pose.
 __declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
@@ -179,6 +205,7 @@ __declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
     release_drag();pan_velocity_x=pan_velocity_z=0;
     contact_from_x=anchor_x;contact_from_z=anchor_z;
     contact_to_x=x;contact_to_z=z;contact_elapsed=0;contact_pan=true;contact_framing=false;
+    toc_diag_queue("legacy");
     return true;
 }
 /* New optional 114-B interface. Keep the legacy export and smoothing intact.
@@ -186,33 +213,41 @@ __declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
  * Contact framing is a single synchronized pan/zoom, not continuous tracking. */
 __declspec(dllexport) bool DK2RTSCamera_FrameContactMode(float ex,float ey,float ez,
         float sx,float sy,float sz,bool allow_zoom,int mode){
-    if(mode<FRAME_MINIMUM||mode>FRAME_ENEMY_FOCUSED)return false;
+    api->Log("TOCCAM adaptive request mode=%d auto_zoom=%d enemy=(%.4f,%.4f,%.4f) spotter=(%.4f,%.4f,%.4f)",mode,(int)allow_zoom,ex,ey,ez,sx,sy,sz);
+    if(mode<FRAME_MINIMUM||mode>FRAME_ENEMY_FOCUSED)return toc_diag_reject("invalid mode");
     FramePoint enemy={ex,ey,ez},spotter={sx,sy,sz};
     if(!camera_114b||!enabled||!frame_finite(enemy)||!frame_finite(spotter)||
-       !hooked_window||!activate(hooked_window))return false;
+       !hooked_window||!activate(hooked_window))return toc_diag_reject("inactive, unsupported or invalid contact");
     /* Do not interrupt an explicit manual camera gesture or angle transition. */
     if(panning||rotating||drag_settling||turn_duration>0||
-       (locked_view&&fabsf(pitch-initial_pitch)>.01f))return true;
+       (locked_view&&fabsf(pitch-initial_pitch)>.01f)){
+        api->Log("TOCCAM adaptive suppressed: manual gesture or transition panning=%d rotating=%d settling=%d turn=%.4f locked=%d",(int)panning,(int)rotating,(int)drag_settling,turn_duration,(int)locked_view);
+        return true;
+    }
     uintptr_t camera=owner+camera_offset;
     float view[16],projection[16],eye[3];
-    if(!read_at(camera+48,view,sizeof view)||!read_at(camera+180,projection,sizeof projection))return false;
+    if(!read_at(camera+48,view,sizeof view)||!read_at(camera+180,projection,sizeof projection))return toc_diag_reject("matrix read failed");
     float max_zoom=locked_view?clamp_stock_zoom(1000000.0f):RTS_MAX_DISTANCE;
     FrameCamera c;
     if(!isfinite(max_zoom)||!isfinite(zoom)||
-       !frame_from_view(view,projection,.1,fmax(0,max_zoom-zoom),&c))return false;
+       !frame_from_view(view,projection,.1,fmax(0,max_zoom-zoom),&c))return toc_diag_reject("matrix or zoom validation failed");
     rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
-    if(fabs(c.eye.x-eye[0])>.05||fabs(c.eye.y-eye[1])>.05||fabs(c.eye.z-eye[2])>.05)return false;
+    api->Log("TOCCAM pose anchor=(%.4f,%.4f) zoom=%.4f max_zoom=%.4f pitch=%.4f yaw=%.4f locked=%d matrix_eye=(%.4f,%.4f,%.4f) expected_eye=(%.4f,%.4f,%.4f)",
+        anchor_x,anchor_z,zoom,max_zoom,pitch,yaw,(int)locked_view,c.eye.x,c.eye.y,c.eye.z,eye[0],eye[1],eye[2]);
+    if(fabs(c.eye.x-eye[0])>.05||fabs(c.eye.y-eye[1])>.05||fabs(c.eye.z-eye[2])>.05)return toc_diag_reject("camera pose mismatch");
     FrameResult r;
-    if(!frame_contact_mode(&c,enemy,spotter,allow_zoom,mode,&r))return false;
-    if(fabs(r.dx)+fabs(r.dz)+r.extra<.00001)return true;
+    if(!frame_contact_mode(&c,enemy,spotter,allow_zoom,mode,&r))return toc_diag_reject("solver failed");
+    api->Log("TOCCAM solver both=%d pan=(%.5f,%.5f) extra=%.5f max_extra=%.5f",(int)r.both,r.dx,r.dz,r.extra,c.max_extra);
+    if(fabs(r.dx)+fabs(r.dz)+r.extra<.00001){api->Log("TOCCAM adaptive no movement");return true;}
     float x=(float)(anchor_x+r.dx),z=(float)(anchor_z+r.dz),distance=(float)(zoom+r.extra);
-    if(!isfinite(x)||!isfinite(z)||!isfinite(distance))return false;
+    if(!isfinite(x)||!isfinite(z)||!isfinite(distance))return toc_diag_reject("nonfinite target");
     release_drag();pan_velocity_x=pan_velocity_z=0;reset_replay_velocity();
     contact_from_x=anchor_x;contact_from_z=anchor_z;contact_from_zoom=zoom;
     contact_to_x=x;contact_to_z=z;contact_to_zoom=distance;contact_pitch=pitch;
     target_zoom=zoom;target_yaw=yaw;
     if(!locked_view)tilt_offset=pitch-rts_pitch(zoom);
     contact_elapsed=0;contact_pan=true;contact_framing=true;
+    toc_diag_queue("adaptive");
     return true;
 }
 /* Preserve the exact old ABI and behavior for existing Gameplay Tweaks. */
@@ -221,7 +256,7 @@ __declspec(dllexport) bool DK2RTSCamera_FrameContact(float ex,float ey,float ez,
     return DK2RTSCamera_FrameContactMode(ex,ey,ez,sx,sy,sz,allow_zoom,FRAME_MINIMUM);
 }
 static void cancel_contact_framing(void){
-    if(contact_pan&&contact_framing){contact_pan=false;contact_framing=false;}
+    if(contact_pan&&contact_framing){api->Log("TOCCAM #%u transition cancelled by input",toc_diag.serial);contact_pan=false;contact_framing=false;}
 }
 static bool pan_key(WPARAM k){return k=='W'||k=='A'||k=='S'||k=='D';}
 #include "window_bridge.h"
@@ -345,7 +380,10 @@ static bool camera_prepare(void *object){
     if(!replay&&!smooth_mouse_pan)drag_settling=false;
     if(input_allowed(hooked_window)){
         if(drag_settling&&(down('W')||down('A')||down('S')||down('D')))drag_settling=false;
-        if(panning||rotating||drag_settling||down('W')||down('A')||down('S')||down('D'))contact_pan=false;
+        if(panning||rotating||drag_settling||down('W')||down('A')||down('S')||down('D')){
+            if(contact_pan)api->Log("TOCCAM #%u transition cancelled by camera movement",toc_diag.serial);
+            contact_pan=false;
+        }
         if(rotating&&!down(VK_MENU))release_drag();
         if(!panning&&!down(VK_CONTROL)){
             float forward=(float)(down('W')-down('S'));
@@ -414,7 +452,7 @@ static bool camera_prepare(void *object){
                 // fixed-orientation framing during or after the transition.
                 if(!locked_view)tilt_offset=pitch-rts_pitch(zoom);
             }
-            if(contact_elapsed>=duration){contact_pan=false;contact_framing=false;}
+            if(contact_elapsed>=duration){api->Log("TOCCAM #%u transition complete anchor=(%.4f,%.4f) zoom=%.4f",toc_diag.serial,anchor_x,anchor_z,zoom);contact_pan=false;contact_framing=false;}
         }
     }else {contact_pan=false;release_drag();turn_duration=0;pan_velocity_x=pan_velocity_z=0;reset_replay_velocity();target_yaw=yaw;target_zoom=zoom;}
     uintptr_t camera=client+camera_offset;
@@ -428,6 +466,7 @@ static void camera_finish(uintptr_t client){
     int width=0,height=0;
     if(read_at(client+viewport_offset+8,&width,4)&&read_at(client+viewport_offset+12,&height,4)&&width>0&&height>0)
         set_projection((void*)camera,(float)width,(float)height,camera_fov,0.1f,5000.0f);
+    toc_diag_poll(camera);
 }
 
 

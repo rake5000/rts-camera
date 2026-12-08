@@ -2,7 +2,7 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
-Version 1.0.21-dev targets Door Kickers 2 1.14, including the December 2 silent update (114-B). Modloader 2.0.2 (API 3) is required. The implementation retains the native mappings for 1.12, 1.13 and the earlier 1.14 executable (114-A); these archived builds are included in offline regression validation. The 1.14-B development build has passed local gameplay testing. Unsupported 1.14 executable identities are rejected rather than using unverified native addresses. The plugin supports camera toggling, orbit, zoom, panning, replay smoothing, Pause on Contact integration, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The plugin uses Modloader API 3 and the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
+Version 1.0.22-dev targets Door Kickers 2 1.14, including the December 2 silent update (114-B). Modloader 2.0.2 (API 3) is required. The implementation retains the native mappings for 1.12, 1.13 and the earlier 1.14 executable (114-A); these archived builds are included in offline regression validation. The 1.14-B development build has passed local gameplay testing. Unsupported 1.14 executable identities are rejected rather than using unverified native addresses. The plugin supports camera toggling, orbit, zoom, panning, replay smoothing, Pause on Contact integration, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The plugin uses Modloader API 3 and the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
 
 ## Building
 
@@ -15,3 +15,5 @@ The local development workspace deploys this DLL through its central `maintenanc
 1.0.20-dev supports the Gameplay Tweaks 0.4.12-dev framing mode selector through DK2RTSCamera_FrameContactMode, preserving both previous exports, minimum zoom, native guards and existing camera transitions. The previous 1.0.19-dev was confirmed in-game with Gameplay Tweaks 0.4.11-dev. New mode validation pending.
 
 1.0.21-dev uses the height-aware shared contact framing solver: both origins and estimated heads fit within the safe viewport when possible. All existing exports retain their signatures and framing mode IDs. No new settings or native hooks. Focused shared C tests passed on Linux; Windows and in-game validation pending.
+
+1.0.22-dev adds temporary TOCCAM diagnostics for adaptive requests, guard failures, solver results, legacy routing, transition completion and bounded actual-pose samples. No framing behavior changes. Pair with Gameplay Tweaks 0.4.16-dev.
