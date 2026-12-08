@@ -17,3 +17,7 @@ The local development workspace deploys this DLL through its central `maintenanc
 1.0.21-dev uses the height-aware shared contact framing solver: both origins and estimated heads fit within the safe viewport when possible. All existing exports retain their signatures and framing mode IDs. No new settings or native hooks. Focused shared C tests passed on Linux; Windows and in-game validation pending.
 
 1.0.22-dev adds temporary TOCCAM diagnostics for adaptive requests, guard failures, solver results, legacy routing, transition completion and bounded actual-pose samples. No framing behavior changes. Pair with Gameplay Tweaks 0.4.16-dev.
+
+## License
+
+Rake5000 source, tests, build scripts and original mod files use [PolyForm Noncommercial 1.0.0](PolyForm-Noncommercial-1.0.0.txt). See [LICENSE](LICENSE) for the required copyright notice. The bundled DK2 Modloader SDK header retains its MIT license; third-party code and game assets retain their respective licenses.
