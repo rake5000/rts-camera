@@ -52,7 +52,8 @@ int main(void){
  // The locked view and return retain the same map anchor and camera owner.
  assert(camera_toggle_key==VK_CAPITAL);
  active=true;owner=(uintptr_t)client;map_owner=123;
- initial_pitch=-90;initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
+ initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
+ initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  stock_min_height=20;stock_max_height=120;
  toggle_view_angle();
  assert(active&&locked_view&&anchor_x==34&&anchor_z==19);
@@ -66,10 +67,14 @@ int main(void){
  *(uintptr_t*)editor_slot=0;
  assert(target_yaw==90&&target_zoom==20&&saved_yaw==70&&saved_pitch==-60);
  assert(clamp_stock_zoom(55)==55&&clamp_stock_zoom(160)==120);
+ assert(tilt_offset+rts_pitch(zoom)==-90.0f);
+ // A cancelled transition still leaves the locked camera vertical.
+ assert(camera_prepare(client)&&pitch==-90.0f);
  zoom=55;anchor_x=41;anchor_z=23;pitch=-90;yaw=90;
  toggle_view_angle();
  assert(active&&!locked_view&&target_yaw==70&&target_zoom==55);
  assert(anchor_x==41&&anchor_z==23&&returning_to_free);
+ assert(tilt_offset+rts_pitch(zoom)==-60.0f);
  assert(display_effects_active());
  assert(!owns_locked_camera((uintptr_t)client));
  // The 1.13 camera fields moved. Writing a pose must leave the nearby
