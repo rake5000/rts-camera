@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.24-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.25-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -32,6 +32,9 @@ static bool swallowed[256];
 static bool locked_view;
 static int camera_toggle_key=VK_CAPITAL;
 static uintptr_t owner,map_owner,editor_slot;
+static struct {
+    float impulse[3],position[3],actual_position[3],angles[3];
+} stock_pose;
 static float saved_yaw,saved_pitch,initial_pitch;
 static float stock_min_height,stock_max_height;
 static HWND hooked_window;
@@ -104,26 +107,41 @@ static void release_drag(void){
     if(GetCapture()==hooked_window)ReleaseCapture();
 }
 static void suspend_camera(void){
+    active=false;
     if(panning||rotating)release_drag();
     drag_settling=false;
-    active=false;
     reset_replay_velocity();
     contact_pan=false;
     turn_duration=0;
     swallowed_middle=false;
     memset(swallowed,0,sizeof swallowed);
 }
+static void hand_back_camera(void){
+    if(!active)return;
+    uintptr_t client,map;
+    unsigned char existing_free=0;
+    if(context(&client,&map)&&client==owner&&map==map_owner&&
+       read_at(client+freelook_offset,&existing_free,sizeof(existing_free))&&!existing_free){
+        uintptr_t camera=client+camera_offset;
+        if(write_at(camera,&stock_pose,sizeof(stock_pose))){
+            update_view_matrix((void*)camera);
+            log_text(3,"DK2 Tactical Orbit Camera: restored stock camera pose.");
+        }
+    }
+    suspend_camera();
+}
 static bool activate(HWND window){
     uintptr_t client,map;
     if(!input_allowed(window)||!context(&client,&map))return false;
     if(active&&client==owner&&map==map_owner)return true;
     uintptr_t camera=client+camera_offset;
-    float eye[3],view[16],angles[3],native_fov;unsigned char existing_free=0;
+    float view[16],native_fov;unsigned char existing_free=0;
     if(!read_at(client+freelook_offset,&existing_free,1)||existing_free||
-        !read_at(camera+0x18,eye,sizeof(eye))||!read_at(camera+0x30,view,sizeof(view))||
-        !read_at(camera+0x24,angles,sizeof(angles))||!read_at(camera+fov_offset,&native_fov,4))return false;
+        !read_at(camera,&stock_pose,sizeof(stock_pose))||!read_at(camera+0x30,view,sizeof(view))||
+        !read_at(camera+fov_offset,&native_fov,4))return false;
     if(!isfinite(native_fov)||native_fov<=1||native_fov>=170||
-        !rts_adopt_pose(eye,view+8,angles[1],&anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
+        !rts_adopt_pose(stock_pose.actual_position,view+8,stock_pose.angles[1],
+                        &anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
     if(!read_at(camera+112,&stock_min_height,4)||!read_at(camera+bounds_offset+16,&stock_max_height,4)||
        !isfinite(stock_min_height)||!isfinite(stock_max_height)||stock_max_height<stock_min_height)return false;
     locked_view=false;
@@ -450,8 +468,12 @@ static void camera_finish(uintptr_t client){
 
 static int window_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
-    if (!enabled || forwarding_window ||
+    if (forwarding_window ||
         (HWND)(uintptr_t)DK2ML_Arg(regs, 0) != hooked_window) return DK2ML_CALL_ORIGINAL;
+    if(!enabled){
+        hand_back_camera();
+        return DK2ML_CALL_ORIGINAL;
+    }
     if(!outside_editor()){
         suspend_camera();
         return DK2ML_CALL_ORIGINAL;
@@ -475,13 +497,14 @@ static bool install_window_bridge(void) {
 
 static int camera_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
+    if(!enabled)hand_back_camera();
     regs->scratch[0] = enabled && camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
     regs->scratch[1] = DK2ML_Arg(regs, 0);
     return DK2ML_CALL_ORIGINAL;
 }
 static void camera_post(DK2ML_Regs *regs, void *user) {
     (void)user;
-    if (regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1]);
+    if (enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1]);
 }
 // The scene copies the tactical camera at render entry. Keep the locked
 // pose authoritative here as well as during the normal camera update.
@@ -493,13 +516,15 @@ static bool owns_locked_camera(uintptr_t client){
 static int locked_render_pre(DK2ML_Regs *regs, void *user){
     (void)user;
     uintptr_t client=(uintptr_t)DK2ML_Arg(regs,0);
-    if(owns_locked_camera(client))camera_finish(client);
+    if(!enabled)hand_back_camera();
+    else if(owns_locked_camera(client))camera_finish(client);
     return DK2ML_CALL_ORIGINAL;
 }
 static void frame(const DK2ML_Event *event, void *user) {
     (void)event; (void)user;
     hooked_window = (HWND)api->GetGameWindow();
-    if (!enabled || !outside_editor()) suspend_camera();
+    if(!enabled)hand_back_camera();
+    else if(!outside_editor())suspend_camera();
 }
 static bool keep_icons_upright = true;
 static _Thread_local bool inside_letter_batch;
@@ -849,7 +874,10 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         loader->GetFieldOffset("GameCommon","m_pMap")!=0x28 ||
         loader->GetFieldOffset("GameClient","m_viewport")!=(int)viewport_offset ||
         loader->GetFieldOffset("GameClient","m_freelook")!=(int)freelook_offset ||
+        loader->GetFieldOffset("Camera","m_impulse")!=0 ||
+        loader->GetFieldOffset("Camera","m_pos")!=12 ||
         loader->GetFieldOffset("Camera","m_actualPos")!=24 ||
+        loader->GetFieldOffset("Camera","m_rotAngles")!=36 ||
         loader->GetFieldOffset("Camera","m_matView")!=48 ||
         loader->GetFieldOffset("Camera","m_bounds")!=(int)bounds_offset ||
         loader->GetFieldOffset("Camera","m_fov")!=(int)fov_offset ||
