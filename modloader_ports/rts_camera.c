@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.25-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.26-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -35,7 +35,8 @@ static uintptr_t owner,map_owner,editor_slot;
 static struct {
     float impulse[3],position[3],actual_position[3],angles[3];
 } stock_pose;
-static float saved_yaw,saved_pitch,initial_pitch;
+static float saved_yaw,saved_pitch;
+static const float locked_pitch=-90.0f;
 static float stock_min_height,stock_max_height;
 static HWND hooked_window;
 static WNDPROC original_proc;
@@ -153,15 +154,13 @@ static bool activate(HWND window){
     precision_pan=false;
     turn_duration=0;
     initial_yaw=yaw;
-    initial_pitch=pitch;
     owner=client;map_owner=map;active=true;
     QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&last_counter);
     log_text(3,"DK2 Tactical Orbit Camera: active; zoom-linked tilt and ground-plane panning.");
     return true;
 }
 static float clamp_stock_zoom(float distance){
-    float vertical=-sinf(initial_pitch*0.017453292519943295f);
-    return fminf(stock_max_height,fmaxf(stock_min_height,distance*vertical))/vertical;
+    return fminf(stock_max_height,fmaxf(stock_min_height,distance));
 }
 static void toggle_view_angle(void){
     // Both views orbit the existing ground anchor. Native camera input never
@@ -172,7 +171,7 @@ static void toggle_view_angle(void){
         saved_yaw=yaw;
         saved_pitch=pitch;
         heading=rts_wrap(initial_yaw+90.0f*roundf(rts_wrap(yaw-initial_yaw)/90.0f));
-        desired_pitch=initial_pitch;
+        desired_pitch=locked_pitch;
         target_zoom=clamp_stock_zoom(zoom);
     }else{
         heading=saved_yaw;
@@ -211,7 +210,7 @@ __declspec(dllexport) bool DK2RTSCamera_FrameContactMode(float ex,float ey,float
        !hooked_window||!activate(hooked_window))return false;
     /* Do not interrupt an explicit manual camera gesture or angle transition. */
     if(panning||rotating||drag_settling||turn_duration>0||
-       (locked_view&&fabsf(pitch-initial_pitch)>.01f)){
+       (locked_view&&fabsf(pitch-locked_pitch)>.01f)){
         return true;
     }
     uintptr_t camera=owner+camera_offset;
@@ -383,7 +382,7 @@ static bool camera_prepare(void *object){
             anchor_z+=rts_pan_step_rate(&pan_velocity_z,target_z,elapsed,response);
         }else pan_velocity_x=pan_velocity_z=0;
         zoom=replay?rts_replay_ease(zoom,target_zoom,&replay_zoom_velocity,elapsed):rts_ease(zoom,target_zoom,elapsed);
-        float target_pitch=locked_view?initial_pitch:rts_clamp_pitch(rts_pitch(zoom)+tilt_offset);
+        float target_pitch=locked_view?locked_pitch:rts_clamp_pitch(rts_pitch(zoom)+tilt_offset);
         if(turn_duration>0&&returning_to_free){
             target_pitch=saved_pitch;
             tilt_offset=saved_pitch-rts_pitch(zoom);
@@ -441,6 +440,7 @@ static bool camera_prepare(void *object){
         }
     }else {contact_pan=false;release_drag();turn_duration=0;pan_velocity_x=pan_velocity_z=0;reset_replay_velocity();target_yaw=yaw;target_zoom=zoom;}
     uintptr_t camera=client+camera_offset;
+    if(locked_view&&turn_duration==0)pitch=locked_pitch;
     // The anchor is always on Y=0; altitude comes only from zoom, never panning.
     put_pose(camera);return true;
 }

@@ -4,7 +4,7 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 
 ## Input and movement
 
-- Default Caps Lock (rebindable, unmodified non-repeat press) toggles free and locked viewing angles around the same ground anchor. Preserve free yaw/pitch on return; locked yaw snaps relative to initial heading, and locked zoom uses native height bounds.
+- Default Caps Lock (rebindable, unmodified non-repeat press) toggles free and locked viewing angles around the same ground anchor. Preserve free yaw/pitch on return; locked pitch is straight down regardless of the native tilt on activation, locked yaw snaps relative to initial heading, and locked zoom uses native height bounds. Verify by tilting in vanilla, enabling TOC, entering the locked view, placing a waypoint, and switching back to free orbit.
 - Q/E turn 45 degrees in free view; repeated turns accumulate, preserving compatible angular velocity. Shift uses faster rotation (0.45 vs 0.75 seconds nominal). Alt+Home resets initial orientation over one second (two seconds in replay).
 - Wheel zoom uses 0.85 per notch; Ctrl bypasses interception. Middle drag pans around a fixed ground hit; Alt+middle drag rotates/tilts in free view. Switching to Alt during a pan transitions to rotation.
 - WASD smooth ground pan, Shift precision (0.4 speed), Ctrl bypass. Smooth mouse drag default on, settle within 0.10 seconds in live play. Replay always uses stronger velocity-based smoothing, even when live smoothing is disabled; settle within 2 seconds.
