@@ -19,13 +19,14 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.23-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.24-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
 static projection_fn set_projection;
 static uintptr_t camera_offset=0x107274,viewport_offset=0x10755c,freelook_offset=0x10756c;
 static uintptr_t fov_offset=168,bounds_offset=116,beauty_offset=248,targets_offset=348;
+static int near_plane_offset,far_plane_offset;
 static bool active,panning,rotating,swallowed_middle;
 static bool swallowed[256];
 static bool locked_view;
@@ -430,8 +431,19 @@ static void camera_finish(uintptr_t client){
     put_pose(camera);
     update_view_matrix((void*)camera);
     int width=0,height=0;
-    if(read_at(client+viewport_offset+8,&width,4)&&read_at(client+viewport_offset+12,&height,4)&&width>0&&height>0)
-        set_projection((void*)camera,(float)width,(float)height,camera_fov,0.1f,5000.0f);
+    float near_plane,far_plane;
+    // Keep the native depth range when rebuilding the tactical projection.
+    if(!read_at(client+viewport_offset+8,&width,sizeof(width))||
+       !read_at(client+viewport_offset+12,&height,sizeof(height))||width<=0||height<=0||
+       !read_at(camera+near_plane_offset,&near_plane,sizeof(near_plane))||
+       !read_at(camera+far_plane_offset,&far_plane,sizeof(far_plane))||
+       !isfinite(near_plane)||!isfinite(far_plane)||near_plane<=0||far_plane<=near_plane)return;
+    set_projection((void*)camera,(float)width,(float)height,camera_fov,near_plane,far_plane);
+    static bool logged_native_range;
+    if(!logged_native_range){
+        api->Log("Tactical Orbit Camera projection: native clip planes %.6g / %.6g.",near_plane,far_plane);
+        logged_native_range=true;
+    }
 }
 
 
@@ -822,6 +834,12 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
     editor_slot=(uintptr_t)loader->ResolveSymbol("g_pEditor");
     update_view_matrix=(view_fn)loader->ResolveSymbol("Camera::UpdateViewMatrix");
     set_projection=(projection_fn)loader->ResolveSymbol("Camera::SetProjectionPerspective");
+    near_plane_offset=loader->GetFieldOffset("Camera","m_nearPlane");
+    far_plane_offset=loader->GetFieldOffset("Camera","m_farPlane");
+    if(near_plane_offset!=(camera_113?148:144)||far_plane_offset!=(camera_113?152:148)){
+        loader->Log("Camera guard failed: near/far plane offsets %d / %d",near_plane_offset,far_plane_offset);
+        return 1;
+    }
     if (editor_slot!=image+(native_rva(0x7e5ee0,0x82f690,0x82f6a0,0x80bf00)) ||
         (uintptr_t)update_view_matrix!=image+(native_rva(0x19ee70,0x1aa560,0x1aabb0,0x1a0980)) ||
         (uintptr_t)set_projection!=image+(native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820)) ||
