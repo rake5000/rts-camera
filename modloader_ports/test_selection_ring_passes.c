@@ -3,6 +3,12 @@
 #include <assert.h>
 #include <stdlib.h>
 static void quiet(const char *format,...){(void)format;}
+static void fake_projection(void *camera,float w,float h,float fov,float n,float f){
+ (void)w;(void)h;
+ memcpy((unsigned char*)camera+fov_offset,&fov,4);
+ memcpy((unsigned char*)camera+near_plane_offset,&n,4);
+ memcpy((unsigned char*)camera+far_plane_offset,&f,4);
+}
 int main(void){
  unsigned char *world=calloc(1,0x1400000),renderer[4096]={0},object[256]={0};assert(world);image=(uintptr_t)world;
  uint32_t ids[3]={40,41,42};
@@ -52,6 +58,43 @@ int main(void){
  // The locked view and return retain the same map anchor and camera owner.
  assert(camera_toggle_key==VK_CAPITAL);
  active=true;owner=(uintptr_t)client;map_owner=123;
+ // Exercise the real projection pre-hook, including a reversed native
+ // range, and confirm unrelated projection calls cannot inherit it.
+ uintptr_t mission=(uintptr_t)client+camera_offset;
+ float bounds[6]={-20,20,-30,20,110,30};
+ memcpy((void*)(mission+bounds_offset),bounds,sizeof bounds);
+ camera_fov=45;pitch=-90;zoom=180;
+ uint64_t projection_stack[8]={0};DK2ML_Regs pr={0};pr.stack=projection_stack;
+ pr.rcx=mission;DK2ML_SetArgFloat(&pr,4,170);DK2ML_SetArgFloat(&pr,5,110);
+ projection_update_client=0;projection_seen=false;
+ projection_pre(&pr,NULL);
+ assert(!projection_seen&&DK2ML_ArgFloat(&pr,5)==110);
+ projection_update_client=(uintptr_t)client;pr.rcx=mission+8;
+ projection_pre(&pr,NULL);
+ assert(!projection_seen&&DK2ML_ArgFloat(&pr,5)==110);
+ pr.rcx=mission;projection_pre(&pr,NULL);
+ assert(projection_seen&&DK2ML_ArgFloat(&pr,4)==170&&DK2ML_ArgFloat(&pr,5)>180);
+ assert(projection_near==170&&projection_far==DK2ML_ArgFloat(&pr,5));
+ projection_update_client=0;projection_seen=false;
+ // A matching renderer copy gets a wider culling lens, then its complete
+ // original bytes back. A nested call cannot replace the saved camera.
+ renderer_camera_off=256;renderer_viewport_off=32;render_camera_size=376;
+ near_plane_offset=144;far_plane_offset=148;set_projection=fake_projection;
+ memset(renderer,0,sizeof renderer);
+ int vp[4]={0,0,1920,1080};memcpy(renderer+renderer_viewport_off,vp,sizeof vp);
+ fake_projection((void*)mission,1920,1080,45,170,800);
+ unsigned char *copy=renderer+renderer_camera_off,original[376];
+ memcpy(copy,(void*)mission,sizeof original);memcpy(original,copy,sizeof original);
+ DK2ML_Regs cr={0};cr.rcx=(uintptr_t)renderer;
+ cull_camera_pre(&cr,NULL);
+ float wider;memcpy(&wider,copy+fov_offset,4);
+ assert(cr.scratch[0]==(uintptr_t)copy&&wider>45&&render_cull_owner==(uintptr_t)copy);
+ DK2ML_Regs nested={0};nested.rcx=(uintptr_t)renderer;cull_camera_pre(&nested,NULL);
+ assert(!nested.scratch[0]);cull_camera_post(&nested,NULL);
+ assert(render_cull_owner==(uintptr_t)copy);
+ cull_camera_post(&cr,NULL);assert(!render_cull_owner&&!memcmp(original,copy,sizeof original));
+ copy[12]^=1;cr.scratch[0]=0;cull_camera_pre(&cr,NULL);assert(!cr.scratch[0]);
+ set_projection=NULL;
  initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
  initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  stock_min_height=20;stock_max_height=120;
