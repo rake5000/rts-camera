@@ -479,7 +479,7 @@ static bool camera_prepare(void *object){
     // The anchor is always on Y=0; altitude comes only from zoom, never panning.
     put_pose(camera);return true;
 }
-static void camera_finish(uintptr_t client){
+static void camera_finish(uintptr_t client,bool log_projection){
     uintptr_t camera=client+camera_offset;
     put_pose(camera);
     update_view_matrix((void*)camera);
@@ -497,18 +497,25 @@ static void camera_finish(uintptr_t client){
     bool have_bounds=read_at(camera+bounds_offset,bounds,sizeof bounds);
     rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
     float native_near=near_plane,native_far=far_plane;
-    if(!rts_adaptive_clip(eye,pitch,camera_fov,stock_min_height,
+    // The extra-close threshold is the native bounds' minimum Y, as in
+    // Free Camera. Retain the existing stock minimum as a read fallback.
+    float close_height=have_bounds&&isfinite(bounds[1])&&bounds[1]>0?
+        bounds[1]:stock_min_height;
+    if(!rts_adaptive_clip(eye,pitch,camera_fov,close_height,
         have_bounds?bounds:NULL,&near_plane,&far_plane))return;
     set_projection((void*)camera,(float)width,(float)height,camera_fov,near_plane,far_plane);
     // Log the first actual adjustment, plus transitions into/out of near
     // reduction; avoid per-frame spam while scrolling or tilting.
     static bool logged_range,last_near_reduced;
     static uintptr_t logged_map;
+    static ULONGLONG logged_at;
     bool near_reduced=near_plane<native_near-0.001f;
-    if(!logged_range||logged_map!=map_owner||near_reduced!=last_near_reduced){
+    ULONGLONG now=GetTickCount64();
+    if(log_projection&&(!logged_range||logged_map!=map_owner||
+        (near_reduced!=last_near_reduced&&now-logged_at>=1000))){
         api->Log("Tactical Orbit Camera projection: native %.6g / %.6g, adaptive %.6g / %.6g, height %.3g, pitch %.3g, map bounds %s.",
             native_near,native_far,near_plane,far_plane,eye[1],pitch,have_bounds?"read":"fallback");
-        logged_range=true;logged_map=map_owner;last_near_reduced=near_reduced;
+        logged_range=true;logged_map=map_owner;last_near_reduced=near_reduced;logged_at=now;
     }
 }
 
@@ -552,7 +559,7 @@ static int camera_pre(DK2ML_Regs *regs, void *user) {
 }
 static void camera_post(DK2ML_Regs *regs, void *user) {
     (void)user;
-    if (enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1]);
+    if (enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1],true);
 }
 // The scene copies the tactical camera at render entry. Keep the locked
 // pose authoritative here as well as during the normal camera update.
@@ -565,7 +572,7 @@ static int locked_render_pre(DK2ML_Regs *regs, void *user){
     (void)user;
     uintptr_t client=(uintptr_t)DK2ML_Arg(regs,0);
     if(!enabled)hand_back_camera();
-    else if(owns_locked_camera(client))camera_finish(client);
+    else if(owns_locked_camera(client))camera_finish(client,false);
     return DK2ML_CALL_ORIGINAL;
 }
 static void frame(const DK2ML_Event *event, void *user) {
