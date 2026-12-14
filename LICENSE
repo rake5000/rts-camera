@@ -6,7 +6,7 @@ Required Notice: Copyright (c) 2026 Rake5000.
 
 The bundled Door Kickers 2 Modloader SDK header is covered by enemy_autopause/sdk/LICENSE. Third-party code and game assets are not covered by this project's license.
 
-Third-party notice: adaptive projection policy is adapted from Door Kickers Free Camera
+Third-party notice: adaptive projection and shadow/culling policies are adapted from Door Kickers Free Camera
 (https://github.com/gabrweu/doorkickers-freecamera, commit 67a54d712f5f03e5efca531da481543fd15fee0c).
 The upstream MIT license follows; this notice does not change the license of original Rake5000 code.
 

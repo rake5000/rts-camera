@@ -1,4 +1,5 @@
 #include "rts_math.h"
+#include "shadow_math.h"
 #include <assert.h>
 #include <stddef.h>
 static bool near(float a,float b){return fabsf(a-b)<0.003f;}
@@ -7,7 +8,7 @@ int main(void){
     assert(rts_pitch(60)<rts_pitch(30)&&rts_pitch(120)<rts_pitch(60));
     assert(rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==180);
     // Adaptive depth range: normal overhead AO retains native near; near is
-    // reduced for close or shallow views only, far reaches the actual map.
+    // reduced only below stock height; repair reversed native ranges.
     {
         float small[6]={-20,20,-30,20,110,30};
         float large[6]={-300,20,-400,300,110,400};
@@ -20,10 +21,10 @@ int main(void){
         e[1]=10;n=37.0438f;f=110;
         assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f)&&near(n,5));
         e[1]=3;n=37;f=110;
-        assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f)&&near(n,.1f));
+        assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f)&&near(n,1.5f));
         rts_pose_tilt(0,0,45,145,-25,e);n=100;f=110;
         assert(rts_adaptive_clip(e,-25,45,20,large,&n,&f));
-        assert(n<100&&n>0.1f&&f>=1000+4*e[1]&&f>145);
+        assert(n==100&&f>=1000+4*e[1]&&f>145);
         float large_far=f;n=100;f=110;
         assert(rts_adaptive_clip(e,-25,45,20,small,&n,&f)&&f<large_far);
         e[0]=2000;e[2]=0;n=37;f=110;
@@ -34,7 +35,27 @@ int main(void){
         assert(rts_adaptive_clip(e,-25,45,20,NULL,&n,&f)&&f>=500+4*e[1]);
         float bad[6]={NAN,0,0,0,0,0};n=37;f=110;
         assert(rts_adaptive_clip(e,-25,45,20,bad,&n,&f)&&f>=500+4*e[1]);
+        e[1]=180;n=170;f=110;
+        assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f)&&n==170&&f>180);
+        e[1]=10;n=3;f=110;
+        assert(rts_adaptive_clip(e,-25,45,20,small,&n,&f)&&n==3);
+        e[1]=3;n=3;f=110;
+        assert(rts_adaptive_clip(e,-25,45,20,small,&n,&f)&&near(n,1.5f));
         n=0;f=110;assert(!rts_adaptive_clip(e,-25,45,20,large,&n,&f)&&n==0&&f==110);
+    }
+    // Shadow fit: clip the actual view against map top/bottom, stretch
+    // toward the sun, and quantize upward; culling widens only temporarily.
+    {
+        float view[16]={1,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1};
+        RtsShadowMap map={100,100,0,10};RtsShadowRect base,stretched;
+        RtsVec e={0,40,0};
+        assert(rts_shadow_rect(view,e,45,1.0f,map,(RtsVec){0,-1,0},&base));
+        assert(base.min_x<0&&base.max_x>0&&base.max_x<100&&base.max_z<100);
+        assert(rts_shadow_rect(view,e,45,1.0f,map,(RtsVec){-1,-1,0},&stretched));
+        assert(stretched.max_x>base.max_x&&near(stretched.min_x,base.min_x));
+        e.x=1000;assert(!rts_shadow_rect(view,e,45,1.0f,map,(RtsVec){0,-1,0},&base));
+        assert(rts_shadow_quantize(11)>=11&&rts_shadow_quantize(11)<14);
+        assert(rts_cull_fov(45)>45&&rts_cull_fov(115)<=120);
     }
     float eye[3];rts_pose(10,20,90,60,eye);
     assert(near(sqrtf((eye[0]-10)*(eye[0]-10)+eye[1]*eye[1]+(eye[2]-20)*(eye[2]-20)),60));

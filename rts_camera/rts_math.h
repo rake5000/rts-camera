@@ -15,20 +15,15 @@ static inline float rts_clamp_zoom(float d){return fminf(RTS_MAX_DISTANCE,fmaxf(
 static inline bool rts_adaptive_clip(const float eye[3],float pitch,float fov,
     float stock_min_height,const float *bounds,float *near_plane,float *far_plane){
     if(!isfinite(*near_plane)||!isfinite(*far_plane)||*near_plane<=0||
-        *far_plane<=*near_plane||!isfinite(pitch)||pitch < -90.001f||pitch>=0||
+        *far_plane<=0||!isfinite(pitch)||pitch < -90.001f||pitch>=0||
         !isfinite(fov)||fov<=1||fov>=170||
         !isfinite(eye[0])||!isfinite(eye[1])||!isfinite(eye[2])||eye[1]<=0)return false;
-    const float h=eye[1],p=-pitch*0.017453292519943295f;
-    const float down=sinf(p)+fabsf(cosf(p))*tanf(fov*0.008726646259971648f);
-    if(!isfinite(down)||down<=0)return false;
-    // Keep native near for SSAO wherever it can see the foreground. Below
-    // stock zoom, follow Free Camera's half-height rule. For tilted TOC,
-    // also ensure the bottom view ray can see ground with 3 m headroom.
-    // The headroom is a conservative heuristic, not native map geometry.
-    float safe_near=fmaxf(0.1f,(h-3.0f)/down);
+    const float h=eye[1];
+    // Match Free Camera: keep native near except below native minimum
+    // height. Tilt alone must not trigger extra SSAO-affecting reductions.
+    float n=*near_plane;
     if(isfinite(stock_min_height)&&stock_min_height>0&&h<stock_min_height)
-        safe_near=fminf(safe_near,fmaxf(0.1f,h*0.5f));
-    float n=fminf(*near_plane,safe_near);
+        n=fminf(n,fmaxf(0.1f,h*0.5f));
 
     // Keep native far, extending it for elevated/tilted views and map size.
     // Unlike the native camera, TOC can also pan outside map bounds; include
@@ -46,7 +41,9 @@ static inline bool rts_adaptive_clip(const float eye[3],float pitch,float fov,
     }
     float needed=fmaxf(h*1.25f+50.0f,diagonal+h*4.0f);
     needed=fmaxf(needed,corner);
-    float f=fmaxf(*far_plane,fminf(needed,20000.0f));
+    // Native far can be smaller than near at extreme zoom. Repair first,
+    // then validate the resulting pair; never pass a reversed range on.
+    float f=fmaxf(*far_plane,fmaxf(fminf(needed,20000.0f),n+50.0f));
     if(!isfinite(n)||!isfinite(f)||n<=0||f<=n)return false;
     *near_plane=n;*far_plane=f;return true;
 }

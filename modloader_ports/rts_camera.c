@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.28-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.29-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -27,6 +27,11 @@ static projection_fn set_projection;
 static uintptr_t camera_offset=0x107274,viewport_offset=0x10755c,freelook_offset=0x10756c;
 static uintptr_t fov_offset=168,bounds_offset=116,beauty_offset=248,targets_offset=348;
 static int near_plane_offset,far_plane_offset;
+// Only the native UpdateCamera invocation owned by TOC is intercepted.
+// Post-refreshes and renderer/shadow copies must not feed back into it.
+static _Thread_local uintptr_t projection_update_client;
+static _Thread_local bool projection_seen;
+static _Thread_local float projection_near,projection_far;
 static bool active,panning,rotating,swallowed_middle;
 static bool swallowed[256];
 static bool locked_view;
@@ -479,47 +484,62 @@ static bool camera_prepare(void *object){
     // The anchor is always on Y=0; altitude comes only from zoom, never panning.
     put_pose(camera);return true;
 }
-static void camera_finish(uintptr_t client,bool log_projection){
+static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float *far_plane,bool log_projection){
+    float bounds[6],eye[3];
+    bool have_bounds=read_at(camera+bounds_offset,bounds,sizeof bounds);
+    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    float native_near=*near_plane,native_far=*far_plane;
+    float close_height=have_bounds&&isfinite(bounds[1])&&bounds[1]>0?
+        bounds[1]:stock_min_height;
+    if(!rts_adaptive_clip(eye,pitch,fov,close_height,
+        have_bounds?bounds:NULL,near_plane,far_plane))return false;
+    static bool logged_range,last_near_reduced,last_reversed;
+    static uintptr_t logged_map;
+    static ULONGLONG logged_at;
+    bool near_reduced=*near_plane<native_near-0.001f,reversed=native_far<=native_near;
+    ULONGLONG now=GetTickCount64();
+    if(log_projection&&(!logged_range||logged_map!=map_owner||
+        ((near_reduced!=last_near_reduced||reversed!=last_reversed)&&now-logged_at>=1000))){
+        api->Log("Tactical Orbit Camera projection: native %.6g / %.6g, adaptive %.6g / %.6g, height %.3g, pitch %.3g, stock min %.3g.",
+            native_near,native_far,*near_plane,*far_plane,eye[1],pitch,close_height);
+        logged_range=true;logged_map=map_owner;last_near_reduced=near_reduced;last_reversed=reversed;logged_at=now;
+    }
+    return true;
+}
+static int projection_pre(DK2ML_Regs *regs,void *user){
+    (void)user;
+    if(!projection_update_client||!enabled||!active||!regs->stack||
+        DK2ML_Arg(regs,0)!=projection_update_client+camera_offset)return DK2ML_CALL_ORIGINAL;
+    float n=DK2ML_ArgFloat(regs,4),f=DK2ML_ArgFloat(regs,5);
+    // Use the authoritative final TOC pose/FOV, even if the native camera
+    // collision has temporarily moved its eye during UpdateCamera.
+    if(adapt_projection(projection_update_client+camera_offset,camera_fov,&n,&f,true)){
+        DK2ML_SetArgFloat(regs,4,n);DK2ML_SetArgFloat(regs,5,f);
+        projection_near=n;projection_far=f;projection_seen=true;
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+static void camera_finish(uintptr_t client,bool from_update){
     uintptr_t camera=client+camera_offset;
     put_pose(camera);
     update_view_matrix((void*)camera);
     int width=0,height=0;
-    float near_plane,far_plane;
-    // Start from the game's current depth range, not a constant near/far pair.
-    if(!read_at(client+viewport_offset+8,&width,sizeof(width))||
-       !read_at(client+viewport_offset+12,&height,sizeof(height))||width<=0||height<=0||
-       !read_at(camera+near_plane_offset,&near_plane,sizeof(near_plane))||
-       !read_at(camera+far_plane_offset,&far_plane,sizeof(far_plane))||
-       !isfinite(near_plane)||!isfinite(far_plane)||near_plane<=0||far_plane<=near_plane)return;
-    // m_bounds is the verified native six-float map/zoom bounds. Do not
-    // change it: the native renderer and camera use it independently.
-    float bounds[6],eye[3];
-    bool have_bounds=read_at(camera+bounds_offset,bounds,sizeof bounds);
-    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
-    float native_near=near_plane,native_far=far_plane;
-    // The extra-close threshold is the native bounds' minimum Y, as in
-    // Free Camera. Retain the existing stock minimum as a read fallback.
-    float close_height=have_bounds&&isfinite(bounds[1])&&bounds[1]>0?
-        bounds[1]:stock_min_height;
-    if(!rts_adaptive_clip(eye,pitch,camera_fov,close_height,
-        have_bounds?bounds:NULL,&near_plane,&far_plane))return;
-    set_projection((void*)camera,(float)width,(float)height,camera_fov,near_plane,far_plane);
-    // Log the first actual adjustment, plus transitions into/out of near
-    // reduction; avoid per-frame spam while scrolling or tilting.
-    static bool logged_range,last_near_reduced;
-    static uintptr_t logged_map;
-    static ULONGLONG logged_at;
-    bool near_reduced=near_plane<native_near-0.001f;
-    ULONGLONG now=GetTickCount64();
-    if(log_projection&&(!logged_range||logged_map!=map_owner||
-        (near_reduced!=last_near_reduced&&now-logged_at>=1000))){
-        api->Log("Tactical Orbit Camera projection: native %.6g / %.6g, adaptive %.6g / %.6g, height %.3g, pitch %.3g, map bounds %s.",
-            native_near,native_far,near_plane,far_plane,eye[1],pitch,have_bounds?"read":"fallback");
-        logged_range=true;logged_map=map_owner;last_near_reduced=near_reduced;logged_at=now;
+    float n,f;
+    if(!read_at(client+viewport_offset+8,&width,sizeof width)||
+        !read_at(client+viewport_offset+12,&height,sizeof height)||width<=0||height<=0)return;
+    if(from_update&&projection_seen){
+        n=projection_near;f=projection_far;
+    }else{
+        // Fallback for an inlined/missed native call and locked render-entry
+        // refresh. Correct a reversed range before checking the ordering.
+        if(!read_at(camera+near_plane_offset,&n,sizeof n)||
+            !read_at(camera+far_plane_offset,&f,sizeof f)||
+            !adapt_projection(camera,camera_fov,&n,&f,from_update))return;
     }
+    set_projection((void*)camera,(float)width,(float)height,camera_fov,n,f);
 }
 
-
+#include "render_camera.h"
 
 static int window_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
@@ -555,11 +575,15 @@ static int camera_pre(DK2ML_Regs *regs, void *user) {
     if(!enabled)hand_back_camera();
     regs->scratch[0] = enabled && camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
     regs->scratch[1] = DK2ML_Arg(regs, 0);
+    projection_update_client=regs->scratch[0]?(uintptr_t)regs->scratch[1]:0;
+    projection_seen=false;
     return DK2ML_CALL_ORIGINAL;
 }
 static void camera_post(DK2ML_Regs *regs, void *user) {
     (void)user;
+    projection_update_client=0;
     if (enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1],true);
+    projection_seen=false;
 }
 // The scene copies the tactical camera at render entry. Keep the locked
 // pose authoritative here as well as during the normal camera update.
@@ -997,6 +1021,8 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !register_mouse_pan() ||
         !install_window_bridge() ||
         !install_upright_icons() ||
+        !hook_named("Camera::SetProjectionPerspective",native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820),projection_pre,NULL) ||
+        !install_render_camera() ||
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
         !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40,0x184e00), locked_render_pre, NULL) ||
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
