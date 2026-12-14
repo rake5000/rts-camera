@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.27-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.28-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -38,7 +38,7 @@ static struct {
 static float saved_yaw,saved_pitch;
 static const float locked_pitch=-90.0f;
 static float stock_min_height,stock_max_height;
-enum { FREE_ZOOM_MIN_DEFAULT=45, FREE_ZOOM_MAX_DEFAULT=90 };
+enum { FREE_ZOOM_MIN_DEFAULT=10, FREE_ZOOM_MAX_DEFAULT=145 };
 static int free_zoom_min=FREE_ZOOM_MIN_DEFAULT,free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
 static bool (*imgui_zoom_slider)(const char *,int,void *,const void *,const void *,const char *,int);
 static int64_t imgui_zoom_int_type;
@@ -485,17 +485,30 @@ static void camera_finish(uintptr_t client){
     update_view_matrix((void*)camera);
     int width=0,height=0;
     float near_plane,far_plane;
-    // Keep the native depth range when rebuilding the tactical projection.
+    // Start from the game's current depth range, not a constant near/far pair.
     if(!read_at(client+viewport_offset+8,&width,sizeof(width))||
        !read_at(client+viewport_offset+12,&height,sizeof(height))||width<=0||height<=0||
        !read_at(camera+near_plane_offset,&near_plane,sizeof(near_plane))||
        !read_at(camera+far_plane_offset,&far_plane,sizeof(far_plane))||
        !isfinite(near_plane)||!isfinite(far_plane)||near_plane<=0||far_plane<=near_plane)return;
+    // m_bounds is the verified native six-float map/zoom bounds. Do not
+    // change it: the native renderer and camera use it independently.
+    float bounds[6],eye[3];
+    bool have_bounds=read_at(camera+bounds_offset,bounds,sizeof bounds);
+    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    float native_near=near_plane,native_far=far_plane;
+    if(!rts_adaptive_clip(eye,pitch,camera_fov,stock_min_height,
+        have_bounds?bounds:NULL,&near_plane,&far_plane))return;
     set_projection((void*)camera,(float)width,(float)height,camera_fov,near_plane,far_plane);
-    static bool logged_native_range;
-    if(!logged_native_range){
-        api->Log("Tactical Orbit Camera projection: native clip planes %.6g / %.6g.",near_plane,far_plane);
-        logged_native_range=true;
+    // Log the first actual adjustment, plus transitions into/out of near
+    // reduction; avoid per-frame spam while scrolling or tilting.
+    static bool logged_range,last_near_reduced;
+    static uintptr_t logged_map;
+    bool near_reduced=near_plane<native_near-0.001f;
+    if(!logged_range||logged_map!=map_owner||near_reduced!=last_near_reduced){
+        api->Log("Tactical Orbit Camera projection: native %.6g / %.6g, adaptive %.6g / %.6g, height %.3g, pitch %.3g, map bounds %s.",
+            native_near,native_far,near_plane,far_plane,eye[1],pitch,have_bounds?"read":"fallback");
+        logged_range=true;logged_map=map_owner;last_near_reduced=near_reduced;
     }
 }
 

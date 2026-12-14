@@ -5,3 +5,29 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
 Required Notice: Copyright (c) 2026 Rake5000.
 
 The bundled Door Kickers 2 Modloader SDK header is covered by enemy_autopause/sdk/LICENSE. Third-party code and game assets are not covered by this project's license.
+
+Third-party notice: adaptive projection policy is adapted from Door Kickers Free Camera
+(https://github.com/gabrweu/doorkickers-freecamera, commit 67a54d712f5f03e5efca531da481543fd15fee0c).
+The upstream MIT license follows; this notice does not change the license of original Rake5000 code.
+
+MIT License
+
+Copyright (c) 2026 gabriel
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

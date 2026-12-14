@@ -55,8 +55,8 @@ int main(void){
  initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
  initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  stock_min_height=20;stock_max_height=120;
- assert(free_zoom_min==45&&free_zoom_max==90);
- assert(clamp_camera_zoom(3)==45&&clamp_camera_zoom(180)==90&&camera_max_zoom()==90);
+ assert(free_zoom_min==10&&free_zoom_max==145);
+ assert(clamp_camera_zoom(3)==10&&clamp_camera_zoom(180)==145&&camera_max_zoom()==145);
  assert(clamp_camera_zoom(60)==60);
  free_zoom_min=1;free_zoom_max=999;normalize_free_zoom_limits(true);
  assert(free_zoom_min==3&&free_zoom_max==180&&clamp_camera_zoom(1)==3&&camera_max_zoom()==180);

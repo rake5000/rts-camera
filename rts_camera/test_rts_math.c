@@ -1,10 +1,41 @@
 #include "rts_math.h"
 #include <assert.h>
+#include <stddef.h>
 static bool near(float a,float b){return fabsf(a-b)<0.003f;}
 int main(void){
     assert(near(rts_pitch(3),-75));assert(near(rts_pitch(9),-75));assert(near(rts_pitch(12),-75));assert(near(rts_pitch(15),-75));assert(near(rts_pitch(180),-85));
     assert(rts_pitch(60)<rts_pitch(30)&&rts_pitch(120)<rts_pitch(60));
     assert(rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==180);
+    // Adaptive depth range: normal overhead AO retains native near; near is
+    // reduced for close or shallow views only, far reaches the actual map.
+    {
+        float small[6]={-20,20,-30,20,110,30};
+        float large[6]={-300,20,-400,300,110,400};
+        float e[3]={0,46,0},n=37.0438f,f=110;
+        assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f));
+        assert(near(n,37.0438f)&&f>=hypotf(40,60)+4*46);
+        float stable_n=n,stable_f=f;
+        assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f));
+        assert(n==stable_n&&f==stable_f); // render-entry refresh is idempotent
+        e[1]=10;n=37.0438f;f=110;
+        assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f)&&near(n,5));
+        e[1]=3;n=37;f=110;
+        assert(rts_adaptive_clip(e,-90,45,20,small,&n,&f)&&near(n,.1f));
+        rts_pose_tilt(0,0,45,145,-25,e);n=100;f=110;
+        assert(rts_adaptive_clip(e,-25,45,20,large,&n,&f));
+        assert(n<100&&n>0.1f&&f>=1000+4*e[1]&&f>145);
+        float large_far=f;n=100;f=110;
+        assert(rts_adaptive_clip(e,-25,45,20,small,&n,&f)&&f<large_far);
+        e[0]=2000;e[2]=0;n=37;f=110;
+        assert(rts_adaptive_clip(e,-25,45,20,large,&n,&f)&&f>2300);
+        n=37;f=5000;
+        assert(rts_adaptive_clip(e,-25,45,20,large,&n,&f)&&f==5000);
+        e[0]=0;e[2]=0;n=37;f=110;
+        assert(rts_adaptive_clip(e,-25,45,20,NULL,&n,&f)&&f>=500+4*e[1]);
+        float bad[6]={NAN,0,0,0,0,0};n=37;f=110;
+        assert(rts_adaptive_clip(e,-25,45,20,bad,&n,&f)&&f>=500+4*e[1]);
+        n=0;f=110;assert(!rts_adaptive_clip(e,-25,45,20,large,&n,&f)&&n==0&&f==110);
+    }
     float eye[3];rts_pose(10,20,90,60,eye);
     assert(near(sqrtf((eye[0]-10)*(eye[0]-10)+eye[1]*eye[1]+(eye[2]-20)*(eye[2]-20)),60));
     assert(near(eye[2],20));

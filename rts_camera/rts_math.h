@@ -7,6 +7,49 @@
 #define RTS_MAX_DISTANCE 180.0f
 #define RTS_FOV 45.0f
 static inline float rts_clamp_zoom(float d){return fminf(RTS_MAX_DISTANCE,fmaxf(RTS_MIN_DISTANCE,d));}
+// Adaptive projection policy inspired by Gabriel's MIT-licensed Free Camera
+// (gabrweu/doorkickers-freecamera, CameraLimits.cpp and Freecam.cpp).
+// See the third-party notice in LICENSE. TOC keeps its own orbit/view update.
+// Bounds are {min.x,min.y,min.z,max.x,max.y,max.z}; Y is the zoom range,
+// not terrain height. The TOC pivot is on the world ground plane (Y=0).
+static inline bool rts_adaptive_clip(const float eye[3],float pitch,float fov,
+    float stock_min_height,const float *bounds,float *near_plane,float *far_plane){
+    if(!isfinite(*near_plane)||!isfinite(*far_plane)||*near_plane<=0||
+        *far_plane<=*near_plane||!isfinite(pitch)||pitch < -90.001f||pitch>=0||
+        !isfinite(fov)||fov<=1||fov>=170||
+        !isfinite(eye[0])||!isfinite(eye[1])||!isfinite(eye[2])||eye[1]<=0)return false;
+    const float h=eye[1],p=-pitch*0.017453292519943295f;
+    const float down=sinf(p)+fabsf(cosf(p))*tanf(fov*0.008726646259971648f);
+    if(!isfinite(down)||down<=0)return false;
+    // Keep native near for SSAO wherever it can see the foreground. Below
+    // stock zoom, follow Free Camera's half-height rule. For tilted TOC,
+    // also ensure the bottom view ray can see ground with 3 m headroom.
+    // The headroom is a conservative heuristic, not native map geometry.
+    float safe_near=fmaxf(0.1f,(h-3.0f)/down);
+    if(isfinite(stock_min_height)&&stock_min_height>0&&h<stock_min_height)
+        safe_near=fminf(safe_near,fmaxf(0.1f,h*0.5f));
+    float n=fminf(*near_plane,safe_near);
+
+    // Keep native far, extending it for elevated/tilted views and map size.
+    // Unlike the native camera, TOC can also pan outside map bounds; include
+    // the most distant map corner from the actual eye when bounds are valid.
+    float diagonal=500.0f,corner=0;
+    if(bounds&&isfinite(bounds[0])&&isfinite(bounds[2])&&
+        isfinite(bounds[3])&&isfinite(bounds[5])){
+        float w=bounds[3]-bounds[0],d=bounds[5]-bounds[2];
+        if(w>0&&d>0&&w<100000&&d<100000){
+            diagonal=hypotf(w,d);
+            float dx=fmaxf(fabsf(eye[0]-bounds[0]),fabsf(eye[0]-bounds[3]));
+            float dz=fmaxf(fabsf(eye[2]-bounds[2]),fabsf(eye[2]-bounds[5]));
+            corner=hypotf(hypotf(dx,dz),h)+50.0f;
+        }
+    }
+    float needed=fmaxf(h*1.25f+50.0f,diagonal+h*4.0f);
+    needed=fmaxf(needed,corner);
+    float f=fmaxf(*far_plane,fminf(needed,20000.0f));
+    if(!isfinite(n)||!isfinite(f)||n<=0||f<=n)return false;
+    *near_plane=n;*far_plane=f;return true;
+}
 static inline float rts_wrap(float a){a=fmodf(a+180,360);if(a<0)a+=360;return a-180;}
 static inline float rts_pitch(float distance){
     float t=logf(fmaxf(RTS_TILT_NEAR_DISTANCE,rts_clamp_zoom(distance))/RTS_TILT_NEAR_DISTANCE)/logf(RTS_MAX_DISTANCE/RTS_TILT_NEAR_DISTANCE);
