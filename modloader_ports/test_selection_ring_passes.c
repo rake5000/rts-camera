@@ -10,6 +10,11 @@ static void fake_projection(void *camera,float w,float h,float fov,float n,float
  memcpy((unsigned char*)camera+far_plane_offset,&f,4);
 }
 int main(void){
+ int tx,ty;GLint tv[4]={10,20,1920,1080};
+ assert(fog_trace_pixel_xy(.5,.5,tv,&tx,&ty)&&tx==970&&ty==560);
+ assert(fog_trace_pixel_xy(0,0,tv,&tx,&ty)&&tx==10&&ty==1099);
+ assert(!fog_trace_pixel_xy(-.1,.5,tv,&tx,&ty));
+ tv[2]=0;assert(!fog_trace_pixel_xy(.5,.5,tv,&tx,&ty));
  unsigned char *world=calloc(1,0x1400000),renderer[4096]={0},object[256]={0};assert(world);image=(uintptr_t)world;
  uint32_t ids[3]={40,41,42};
  static DK2ML_API fake;fake.Log=quiet;api=&fake;active=enabled=true;
