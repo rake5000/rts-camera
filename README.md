@@ -2,7 +2,7 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
-Version 1.0.23-dev targets Door Kickers 2 1.14, including the December 2 silent update (114-B). Modloader 2.0.2 (API 3) is required. The implementation retains the native mappings for 1.12, 1.13 and the earlier 1.14 executable (114-A); these archived builds are included in offline regression validation. The 1.14-B development build has passed local gameplay testing. Unsupported 1.14 executable identities are rejected rather than using unverified native addresses. The plugin supports camera toggling, orbit, zoom, panning, replay smoothing, Pause on Contact integration, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The plugin uses Modloader API 3 and the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
+Version 1.0.27-dev targets Door Kickers 2 1.14, including the December 2 silent update (114-B). Modloader 2.0.2 (API 3) is required. The implementation retains the native mappings for 1.12, 1.13 and the earlier 1.14 executable (114-A); these archived builds are included in offline regression validation. The 1.14-B development build has passed local gameplay testing. Unsupported 1.14 executable identities are rejected rather than using unverified native addresses. The plugin supports camera toggling, orbit, zoom, panning, replay smoothing, Pause on Contact integration, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The plugin uses Modloader API 3 and the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
 
 ## Building
 
@@ -19,6 +19,8 @@ The local development workspace deploys this DLL through its central `maintenanc
 1.0.22-dev adds temporary TOCCAM diagnostics for adaptive requests, guard failures, solver results, legacy routing, transition completion and bounded actual-pose samples. No framing behavior changes. Pair with Gameplay Tweaks 0.4.16-dev.
 
 1.0.23-dev removes the temporary contact-framing diagnostics after successful in-game validation with Gameplay Tweaks 0.4.26-dev. Camera framing, exports, transitions, manual input cancellation and native compatibility guards remain unchanged. Clean build and smoke test pending.
+
+1.0.27-dev adds persistent minimum and maximum free-camera zoom distances (defaults 45 m and 90 m, adjustable 3-180 m in 1 m increments) in Modloader and, when supported, the shared mission settings. Both manual and adaptive zoom respect these limits; locked view retains native zoom bounds. The native clipping-plane ambient occlusion fix and original tilt curve remain unchanged. Extreme custom values may still clip the scene. Local build and in-game validation pending.
 
 ## License
 

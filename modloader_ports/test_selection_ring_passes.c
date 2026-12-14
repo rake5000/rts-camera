@@ -55,6 +55,21 @@ int main(void){
  initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
  initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  stock_min_height=20;stock_max_height=120;
+ assert(free_zoom_min==45&&free_zoom_max==90);
+ assert(clamp_camera_zoom(3)==45&&clamp_camera_zoom(180)==90&&camera_max_zoom()==90);
+ assert(clamp_camera_zoom(60)==60);
+ free_zoom_min=1;free_zoom_max=999;normalize_free_zoom_limits(true);
+ assert(free_zoom_min==3&&free_zoom_max==180&&clamp_camera_zoom(1)==3&&camera_max_zoom()==180);
+ free_zoom_min=100;free_zoom_max=90;normalize_free_zoom_limits(true);
+ assert(free_zoom_min==100&&free_zoom_max==100);
+ free_zoom_max=40;normalize_free_zoom_limits(false);
+ assert(free_zoom_min==40&&free_zoom_max==40);
+ free_zoom_min=45;free_zoom_max=90;
+ target_zoom=180;zoom=120;replay_zoom_velocity=10;enforce_free_zoom();
+ assert(zoom==90&&target_zoom==90&&replay_zoom_velocity==0);
+ target_zoom=3;zoom=8;enforce_free_zoom();assert(zoom==45&&target_zoom==45);
+ // Start from a native-like close distance to exercise the locked handoff.
+ zoom=8;initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  toggle_view_angle();
  assert(active&&locked_view&&anchor_x==34&&anchor_z==19);
  assert(owns_locked_camera((uintptr_t)client));
@@ -67,6 +82,8 @@ int main(void){
  *(uintptr_t*)editor_slot=0;
  assert(target_yaw==90&&target_zoom==20&&saved_yaw==70&&saved_pitch==-60);
  assert(clamp_stock_zoom(55)==55&&clamp_stock_zoom(160)==120);
+ assert(clamp_camera_zoom(3)==20&&clamp_camera_zoom(180)==120&&camera_max_zoom()==120);
+ enforce_free_zoom();assert(zoom==8&&target_zoom==20);
  assert(tilt_offset+rts_pitch(zoom)==-90.0f);
  // A cancelled transition still leaves the locked camera vertical.
  assert(camera_prepare(client)&&pitch==-90.0f);
@@ -77,6 +94,10 @@ int main(void){
  assert(tilt_offset+rts_pitch(zoom)==-60.0f);
  assert(display_effects_active());
  assert(!owns_locked_camera((uintptr_t)client));
+ // A live limit edit cancels adaptive framing and bounds the current pose.
+ contact_pan=contact_framing=true;free_zoom_max=50;free_zoom_changed(NULL,&free_zoom_max);
+ assert(!contact_pan&&!contact_framing&&zoom==50&&target_zoom==50&&camera_max_zoom()==50);
+ free_zoom_max=90;
  // The 1.13 camera fields moved. Writing a pose must leave the nearby
  // shake and final movement flags untouched.
  camera_113=true;beauty_offset=252;targets_offset=352;
