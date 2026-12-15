@@ -1,11 +1,52 @@
 #ifndef DK2_TOC_FOG_TRACE_H
 #define DK2_TOC_FOG_TRACE_H
 /* Temporary manual-only diagnostic adapted from GIBe's 114-B pixel trace
-   (56ed6fcb48e7ca1076bb189419932e4b017a022c). No rendering changes. */
+   (56ed6fcb48e7ca1076bb189419932e4b017a022c). Also contains the
+   narrowly scoped 114-B grey-fog depth-test correction candidate. */
 #include <GL/gl.h>
 static void (APIENTRY *fog_bind_fb)(GLenum,GLuint);
 static void (APIENTRY *fog_bind_buffer)(GLenum,GLuint);
 static bool fog_trace_ready,fog_trace_down;
+static _Thread_local bool fog_fix_volume;
+static bool fog_fix_reported;
+enum { FOG_DRAW_TRACE=1, FOG_DRAW_DEPTH_DISABLED=2 };
+/* Observed in the paired 1.0.30-dev traces: return 0x147bae,
+   six elements, null second argument, inside the native volumetric pass.
+   Never change the FOV-volume stencil construction draws. */
+static bool fog_fix_target(bool owned_volume,uintptr_t caller,uint64_t arg1,uint64_t arg2){
+    return owned_volume&&caller==0x147bae&&arg1==0&&(uint32_t)arg2==6;
+}
+static bool fog_fix_state_matches(bool depth,bool depth_write,bool stencil,bool blend,
+    GLint depth_func,GLint stencil_func,GLint stencil_ref,GLint stencil_mask,
+    GLint blend_src,GLint blend_dst){
+    return depth&&!depth_write&&stencil&&blend&&depth_func==GL_GEQUAL&&
+        stencil_func==GL_EQUAL&&stencil_ref==0&&stencil_mask==0xf&&
+        blend_src==GL_DST_COLOR&&blend_dst==GL_SRC_COLOR;
+}
+static uintptr_t fog_rva(uintptr_t p);
+static bool fog_fix_begin(DK2ML_Regs *r){
+    if(!fog_trace_ready||!r->stack||
+        !fog_fix_target(fog_fix_volume,fog_rva(r->stack[0]),r->rdx,r->r8)||
+        !wglGetCurrentContext())return false;
+    GLint fb=0,depth_func=0,stencil_func=0,stencil_ref=0,stencil_mask=0,src=0,dst=0;
+    GLboolean write=GL_TRUE;
+    glGetIntegerv(0x8ca6,&fb);
+    if(fb!=0||!glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST)||!glIsEnabled(GL_BLEND))return false;
+    glGetBooleanv(GL_DEPTH_WRITEMASK,&write);
+    glGetIntegerv(GL_DEPTH_FUNC,&depth_func);
+    glGetIntegerv(GL_STENCIL_FUNC,&stencil_func);
+    glGetIntegerv(GL_STENCIL_REF,&stencil_ref);
+    glGetIntegerv(GL_STENCIL_VALUE_MASK,&stencil_mask);
+    glGetIntegerv(GL_BLEND_SRC,&src);glGetIntegerv(GL_BLEND_DST,&dst);
+    if(!fog_fix_state_matches(true,write!=0,true,true,depth_func,stencil_func,stencil_ref,stencil_mask,src,dst))return false;
+    // Keep stencil, colour masks, blend, cull and all other state native.
+    glDisable(GL_DEPTH_TEST);
+    if(!fog_fix_reported){
+        api->Log("TOC FOG fix active: native final darkening draw 0x147bae, depth test temporarily disabled.");
+        fog_fix_reported=true;
+    }
+    return true;
+}
 static const unsigned char *fog_shader_global;
 static struct {char vertex[160],fragment[160];uint64_t flags;} fog_shaders[4096];
 static _Thread_local struct {
@@ -109,11 +150,14 @@ static void fog_game_post(DK2ML_Regs *r,void *u){
 }
 static int fog_vol_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=fog_trace.active;
+    r->scratch[1]=fog_fix_volume;
+    fog_fix_volume=fog_trace_ready&&render_mission_camera()!=0;
     if(fog_trace.active){fog_trace.vol++;FogPixel p=fog_trace_pixel();api->Log("TOC FOG volumetric entry rgba=%08x stencil=%d valid=%d",p.color,p.stencil,p.valid);}
     return DK2ML_CALL_ORIGINAL;
 }
 static void fog_vol_post(DK2ML_Regs *r,void *u){
-    (void)u;if(r->scratch[0]&&fog_trace.active&&fog_trace.vol){FogPixel p=fog_trace_pixel();api->Log("TOC FOG volumetric exit rgba=%08x stencil=%d valid=%d",p.color,p.stencil,p.valid);fog_trace.vol--;}
+    (void)u;fog_fix_volume=r->scratch[1]!=0;
+    if(r->scratch[0]&&fog_trace.active&&fog_trace.vol){FogPixel p=fog_trace_pixel();api->Log("TOC FOG volumetric exit rgba=%08x stencil=%d valid=%d",p.color,p.stencil,p.valid);fog_trace.vol--;}
 }
 static int fog_vertex_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=fog_trace.parent;
@@ -121,7 +165,7 @@ static int fog_vertex_pre(DK2ML_Regs *r,void *u){
     return DK2ML_CALL_ORIGINAL;
 }
 static void fog_vertex_post(DK2ML_Regs *r,void *u){(void)u;if(fog_trace.active)fog_trace.parent=(uintptr_t)r->scratch[0];}
-static int fog_draw_pre(DK2ML_Regs *r,void *u){
+static int fog_trace_draw_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=0;
     if(!fog_trace.active||fog_trace.in_draw||fog_trace.draws>=3000)return DK2ML_CALL_ORIGINAL;
     FogPixel p=fog_trace_pixel();if(!p.valid)return DK2ML_CALL_ORIGINAL;
@@ -136,17 +180,30 @@ static int fog_draw_pre(DK2ML_Regs *r,void *u){
     glGetIntegerv(GL_STENCIL_REF,&fog_trace.stencil_ref);glGetIntegerv(GL_STENCIL_VALUE_MASK,&fog_trace.stencil_mask);
     glGetIntegerv(GL_STENCIL_WRITEMASK,&fog_trace.stencil_write);glGetIntegerv(GL_STENCIL_FAIL,&fog_trace.stencil_fail);
     glGetIntegerv(GL_STENCIL_PASS_DEPTH_FAIL,&fog_trace.stencil_zfail);glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS,&fog_trace.stencil_zpass);
-    r->scratch[0]=1;r->scratch[1]=r->stack?fog_rva(r->stack[0]):0;r->scratch[2]=r->rdx;r->scratch[3]=r->r8;
+    r->scratch[0]=FOG_DRAW_TRACE;r->scratch[1]=r->stack?fog_rva(r->stack[0]):0;r->scratch[2]=r->rdx;r->scratch[3]=r->r8;
     return DK2ML_CALL_ORIGINAL;
 }
-static void fog_draw_post(DK2ML_Regs *r,void *u){
-    (void)u;if(!fog_trace.active||!r->scratch[0])return;
+static void fog_trace_draw_post(DK2ML_Regs *r,void *u){
+    (void)u;if(!fog_trace.active||!(r->scratch[0]&FOG_DRAW_TRACE))return;
     FogPixel p=fog_trace_pixel();fog_trace.in_draw=false;
     if(!p.valid||(!fog_trace.vol&&p.color==fog_trace.before.color)||fog_trace.reported>=512)return;
     fog_trace.reported++;
     api->Log("TOC FOG draw=%u vol=%u caller=%llx parent=%llx program=%d rgba=%08x->%08x stencil=%d->%d raw-arg1=%llx arg2=%llx",fog_trace.draws,fog_trace.vol,(unsigned long long)r->scratch[1],(unsigned long long)fog_rva(fog_trace.parent),fog_trace.program,fog_trace.before.color,p.color,fog_trace.before.stencil,p.stencil,(unsigned long long)r->scratch[2],(unsigned long long)r->scratch[3]);
     api->Log("TOC FOG state viewport=%d,%d,%d,%d scissor=%d:%d,%d,%d,%d blend=%d:%x/%x depth=%d:%x/write%d cull=%d stencil=%d:%x/ref%d/mask%x/write%x/ops%x,%x,%x",fog_trace.view[0],fog_trace.view[1],fog_trace.view[2],fog_trace.view[3],fog_trace.scissor_on,fog_trace.scissor[0],fog_trace.scissor[1],fog_trace.scissor[2],fog_trace.scissor[3],fog_trace.blend,fog_trace.blend_src,fog_trace.blend_dst,fog_trace.depth,fog_trace.depth_func,fog_trace.depth_write,fog_trace.cull,fog_trace.stencil,fog_trace.stencil_func,fog_trace.stencil_ref,fog_trace.stencil_mask,fog_trace.stencil_write,fog_trace.stencil_fail,fog_trace.stencil_zfail,fog_trace.stencil_zpass);
     fog_shader_log((GLuint)fog_trace.program);
+}
+static int fog_draw_pre(DK2ML_Regs *r,void *u){
+    // Apply the correction independently of manual tracing. The tracer then
+    // sees the actual draw state, including the disabled depth test.
+    bool changed=fog_fix_begin(r);
+    int action=fog_trace_draw_pre(r,u);
+    if(changed)r->scratch[0]|=FOG_DRAW_DEPTH_DISABLED;
+    return action;
+}
+static void fog_draw_post(DK2ML_Regs *r,void *u){
+    // Restore before any diagnostic readback or subsequent rendering.
+    if(r->scratch[0]&FOG_DRAW_DEPTH_DISABLED)glEnable(GL_DEPTH_TEST);
+    fog_trace_draw_post(r,u);
 }
 static void install_fog_trace(void){
     if(!camera_114b)return;

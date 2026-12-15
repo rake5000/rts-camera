@@ -10,6 +10,21 @@ static void fake_projection(void *camera,float w,float h,float fov,float n,float
  memcpy((unsigned char*)camera+far_plane_offset,&f,4);
 }
 int main(void){
+ // Only the final multiplicative fog draw inside an owned TOC volume
+ // qualifies; the two stencil-construction draws must remain untouched.
+ assert(fog_fix_target(true,0x147bae,0,6));
+ assert(!fog_fix_target(false,0x147bae,0,6));
+ assert(!fog_fix_target(true,0x147229,0,6));
+ assert(!fog_fix_target(true,0x1472b8,0,6));
+ assert(!fog_fix_target(true,0x147bae,1,6));
+ assert(!fog_fix_target(true,0x147bae,0,3));
+ assert(fog_fix_state_matches(true,false,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
+ assert(!fog_fix_state_matches(false,false,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
+ assert(!fog_fix_state_matches(true,true,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
+ assert(!fog_fix_state_matches(true,false,false,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
+ assert(!fog_fix_state_matches(true,false,true,true,GL_GEQUAL,GL_EQUAL,1,0xf,GL_DST_COLOR,GL_SRC_COLOR));
+ assert(!fog_fix_state_matches(true,false,true,true,GL_LESS,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
+ assert(!fog_fix_state_matches(true,false,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA));
  int tx,ty;GLint tv[4]={10,20,1920,1080};
  assert(fog_trace_pixel_xy(.5,.5,tv,&tx,&ty)&&tx==970&&ty==560);
  assert(fog_trace_pixel_xy(0,0,tv,&tx,&ty)&&tx==10&&ty==1099);
