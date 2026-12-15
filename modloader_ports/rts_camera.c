@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.32-dev", "Rake5000", "", 114);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.33-dev", "Rake5000", "", 114);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -484,27 +484,14 @@ static bool camera_prepare(void *object){
     // The anchor is always on Y=0; altitude comes only from zoom, never panning.
     put_pose(camera);return true;
 }
-static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float *far_plane,bool log_projection){
+static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float *far_plane){
     float bounds[6],eye[3];
     bool have_bounds=read_at(camera+bounds_offset,bounds,sizeof bounds);
     rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
-    float native_near=*near_plane,native_far=*far_plane;
     float close_height=have_bounds&&isfinite(bounds[1])&&bounds[1]>0?
         bounds[1]:stock_min_height;
-    if(!rts_adaptive_clip(eye,pitch,fov,close_height,
-        have_bounds?bounds:NULL,near_plane,far_plane))return false;
-    static bool logged_range,last_near_reduced,last_reversed;
-    static uintptr_t logged_map;
-    static ULONGLONG logged_at;
-    bool near_reduced=*near_plane<native_near-0.001f,reversed=native_far<=native_near;
-    ULONGLONG now=GetTickCount64();
-    if(log_projection&&(!logged_range||logged_map!=map_owner||
-        ((near_reduced!=last_near_reduced||reversed!=last_reversed)&&now-logged_at>=1000))){
-        api->Log("Tactical Orbit Camera projection: native %.6g / %.6g, adaptive %.6g / %.6g, height %.3g, pitch %.3g, stock min %.3g.",
-            native_near,native_far,*near_plane,*far_plane,eye[1],pitch,close_height);
-        logged_range=true;logged_map=map_owner;last_near_reduced=near_reduced;last_reversed=reversed;logged_at=now;
-    }
-    return true;
+    return rts_adaptive_clip(eye,pitch,fov,close_height,
+        have_bounds?bounds:NULL,near_plane,far_plane);
 }
 static int projection_pre(DK2ML_Regs *regs,void *user){
     (void)user;
@@ -513,7 +500,7 @@ static int projection_pre(DK2ML_Regs *regs,void *user){
     float n=DK2ML_ArgFloat(regs,4),f=DK2ML_ArgFloat(regs,5);
     // Use the authoritative final TOC pose/FOV, even if the native camera
     // collision has temporarily moved its eye during UpdateCamera.
-    if(adapt_projection(projection_update_client+camera_offset,camera_fov,&n,&f,true)){
+    if(adapt_projection(projection_update_client+camera_offset,camera_fov,&n,&f)){
         DK2ML_SetArgFloat(regs,4,n);DK2ML_SetArgFloat(regs,5,f);
         projection_near=n;projection_far=f;projection_seen=true;
     }
@@ -534,13 +521,13 @@ static void camera_finish(uintptr_t client,bool from_update){
         // refresh. Correct a reversed range before checking the ordering.
         if(!read_at(camera+near_plane_offset,&n,sizeof n)||
             !read_at(camera+far_plane_offset,&f,sizeof f)||
-            !adapt_projection(camera,camera_fov,&n,&f,from_update))return;
+            !adapt_projection(camera,camera_fov,&n,&f))return;
     }
     set_projection((void*)camera,(float)width,(float)height,camera_fov,n,f);
 }
 
 #include "render_camera.h"
-#include "fog_trace.h"
+#include "fog_coverage.h"
 
 static int window_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
@@ -1027,7 +1014,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
         !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40,0x184e00), locked_render_pre, NULL) ||
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
-    install_fog_trace();
+    install_fog_coverage();
     shared_settings.draw=draw_camera_settings;
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;

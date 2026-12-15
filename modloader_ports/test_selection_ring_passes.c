@@ -1,5 +1,37 @@
 #undef NDEBUG
+// Mock only the GL queries used by the fog draw hook; no real GL context
+// or framebuffer is required for this regression.
+#include <windows.h>
+#include <GL/gl.h>
+#include <stdint.h>
+static GLint test_fog_fb;
+static GLenum test_fog_depth=GL_GEQUAL;
+static HGLRC test_fog_context(void){return (HGLRC)(uintptr_t)1;}
+static GLboolean test_fog_enabled(GLenum cap){
+ return cap==GL_DEPTH_TEST||cap==GL_STENCIL_TEST||cap==GL_BLEND;
+}
+static void test_fog_get_int(GLenum name,GLint *out){
+ switch(name){
+ case 0x8ca6:*out=test_fog_fb;break;
+ case GL_DEPTH_FUNC:*out=(GLint)test_fog_depth;break;
+ case GL_STENCIL_FUNC:*out=GL_EQUAL;break;
+ case GL_STENCIL_REF:*out=0;break;
+ case GL_STENCIL_VALUE_MASK:*out=0xf;break;
+ case GL_BLEND_SRC:*out=GL_DST_COLOR;break;
+ case GL_BLEND_DST:*out=GL_SRC_COLOR;break;
+ default:*out=0;break;
+ }
+}
+static void test_fog_get_bool(GLenum name,GLboolean *out){(void)name;*out=GL_FALSE;}
+#define wglGetCurrentContext test_fog_context
+#define glIsEnabled test_fog_enabled
+#define glGetIntegerv test_fog_get_int
+#define glGetBooleanv test_fog_get_bool
 #include "rts_camera.c"
+#undef wglGetCurrentContext
+#undef glIsEnabled
+#undef glGetIntegerv
+#undef glGetBooleanv
 #include <assert.h>
 #include <stdlib.h>
 static void quiet(const char *format,...){(void)format;}
@@ -37,20 +69,62 @@ int main(void){
   assert(fog_fit_plane(v,p,-200,2,2,&fit)&&fit.far_depth);
   float far_p[16];fog_far_depth_projection(p,far_p);
   for(int i=0;i<4;i++)assert(far_p[i]==p[i]&&far_p[4+i]==p[4+i]&&far_p[12+i]==p[12+i]&&far_p[8+i]==p[12+i]*.99999f);
+  // Rotated 90 degrees around Y, tilted 30 degrees from overhead.
+  float c=.8660254f,s=.5f;
+  float tilted[16]={0,0,1,0, c,-s,0,10*s, s,c,0,-10*c, 0,0,0,1};
+  assert(fog_fit_plane(tilted,p,0,2,2,&fit));
+  assert(fit.min_x < -10&&fit.max_x>=2&&fit.min_z < -10&&fit.max_z>10&&!fit.far_depth);
+  // A near-horizontal view has an upward corner ray: keep native quad.
+  c=.3122499f;s=.95f;
+  float shallow[16]={0,0,1,0, c,-s,0,10*s, s,c,0,-10*c, 0,0,0,1};
+  assert(!fog_fit_plane(shallow,p,0,2,2,&fit));
   memset(v,0,sizeof v);assert(!fog_fit_plane(v,p,0,2,2,&fit));
   unsigned char quad[96]={0};
   for(int i=0;i<4;i++){float pos[3]={(i==0||i==3)?-10:10,-1,i<2?20:-20};memcpy(quad+i*24,pos,12);}
   assert(fog_quad_positions(quad,-1,10,20));
   assert(!fog_quad_positions(quad,-2,10,20));
  }
- int tx,ty;GLint tv[4]={10,20,1920,1080};
- assert(fog_trace_pixel_xy(.5,.5,tv,&tx,&ty)&&tx==970&&ty==560);
- assert(fog_trace_pixel_xy(0,0,tv,&tx,&ty)&&tx==10&&ty==1099);
- assert(!fog_trace_pixel_xy(-.1,.5,tv,&tx,&ty));
- tv[2]=0;assert(!fog_trace_pixel_xy(.5,.5,tv,&tx,&ty));
  unsigned char *world=calloc(1,0x1400000),renderer[4096]={0},object[256]={0};assert(world);image=(uintptr_t)world;
  uint32_t ids[3]={40,41,42};
  static DK2ML_API fake;fake.Log=quiet;api=&fake;active=enabled=true;
+ // Exercise the real pre/post transaction with default and non-default
+ // scene framebuffer IDs. Geometry, draw state and caller stay identical.
+ {
+  unsigned char scene[0x640]={0},quad[96],original[96],desc[104]={0};
+  memset(quad,0xa5,sizeof quad);
+  int size[2]={4,4};
+  float v[16]={1,0,0,0, 0,0,1,0, 0,1,0,-10, 0,0,0,1};
+  float p[16]={1,0,0,0, 0,2,0,0, 0,0,-101.f/99,-200.f/99, 0,0,-1,0};
+  memcpy(scene+0x230,size,sizeof size);
+  memcpy(scene+0x558,v,sizeof v);memcpy(scene+0x5dc,p,sizeof p);
+  for(int i=0;i<4;i++){float pos[3]={(i==0||i==3)?-2:2,0,i<2?2:-2};memcpy(quad+i*24,pos,12);}
+  memcpy(original,quad,sizeof quad);
+  uintptr_t pos=(uintptr_t)quad;
+  uint32_t count=3,type=6,components=3,stride=24;
+  memcpy(desc,&count,4);memcpy(desc+8,&pos,8);memcpy(desc+20,&type,4);
+  memcpy(desc+24,&components,4);memcpy(desc+32,&stride,4);
+  uint64_t stack[6]={image+0x147bae,0,0,0,0,6};
+  DK2ML_Regs draw={0};draw.stack=stack;draw.r8=(uintptr_t)desc;
+  fog_coverage_ready=true;fog_coverage_renderer=(uintptr_t)scene;
+  GLint targets[]={0,7,23};
+  for(unsigned i=0;i<sizeof targets/sizeof targets[0];i++){
+   test_fog_fb=targets[i];
+   assert(fog_coverage_pre(&draw,NULL)==DK2ML_CALL_ORIGINAL);
+   assert(draw.scratch[0]==pos&&fog_coverage_save.vertices==pos);
+   float corner[3];memcpy(corner,quad,sizeof corner);
+   assert(corner[0]<=-10&&corner[1]==0&&corner[2]>=5);
+   for(int j=0;j<4;j++)assert(!memcmp(quad+j*24+12,original+j*24+12,12));
+   fog_coverage_post(&draw,NULL);
+   assert(!memcmp(quad,original,sizeof quad)&&!fog_coverage_save.vertices);
+  }
+  test_fog_depth=GL_LESS;
+  assert(fog_coverage_pre(&draw,NULL)==DK2ML_CALL_ORIGINAL&&!draw.scratch[0]);
+  assert(!memcmp(quad,original,sizeof quad));
+  test_fog_depth=GL_GEQUAL;test_fog_fb=0;
+  fog_coverage_renderer=0;
+  assert(fog_coverage_pre(&draw,NULL)==DK2ML_CALL_ORIGINAL&&!draw.scratch[0]);
+  fog_coverage_ready=false;fog_coverage_reported=false;fog_coverage_fallback_reported=false;
+ }
  render_origin_offset=24;render_quad_offset=92;render_dirty_offset=16;
  float anchor[3]={3,.05f,7};memcpy(object+24,anchor,12);
  for(unsigned variant=112;variant<=115;++variant){

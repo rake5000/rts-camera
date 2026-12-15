@@ -1,6 +1,21 @@
 #ifndef DK2_TOC_FOG_COVERAGE_H
 #define DK2_TOC_FOG_COVERAGE_H
+#include <GL/gl.h>
 #include "../rts_camera/fog_coverage_math.h"
+/* Observed in the paired 1.0.30-dev traces: return 0x147bae,
+   six elements, null first argument at DrawBufferObject, inside the native volumetric pass.
+   Never change the FOV-volume stencil construction draws. */
+static bool fog_fix_target(bool owned_volume,uintptr_t caller,uint64_t arg1,uint64_t arg2){
+    return owned_volume&&caller==0x147bae&&arg1==0&&(uint32_t)arg2==6;
+}
+static bool fog_fix_state_matches(bool depth,bool depth_write,bool stencil,bool blend,
+    GLint depth_func,GLint stencil_func,GLint stencil_ref,GLint stencil_mask,
+    GLint blend_src,GLint blend_dst){
+    return depth&&!depth_write&&stencil&&blend&&depth_func==GL_GEQUAL&&
+        stencil_func==GL_EQUAL&&stencil_ref==0&&stencil_mask==0xf&&
+        blend_src==GL_DST_COLOR&&blend_dst==GL_SRC_COLOR;
+}
+static uintptr_t fog_rva(uintptr_t p){return p>=image&&p-image<0x2000000?p-image:0;}
 static bool fog_coverage_ready,fog_coverage_reported,fog_coverage_fallback_reported;
 static _Thread_local uintptr_t fog_coverage_renderer;
 static _Thread_local struct {
@@ -49,12 +64,19 @@ static int fog_coverage_pre(DK2ML_Regs *r,void *u){
        !r->r8||!wglGetCurrentContext())return DK2ML_CALL_ORIGINAL;
     GLint fb=0,df=0,sf=0,sr=0,sm=0,src=0,dst=0;GLboolean write=GL_TRUE;
     glGetIntegerv(0x8ca6,&fb);
-    if(fb||!glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST)||!glIsEnabled(GL_BLEND))return DK2ML_CALL_ORIGINAL;
+    // The exact owned native FOV draw identifies the scene pass, regardless
+    // of whether MSAA uses framebuffer 0 or FXAA/None use an offscreen FBO.
+    // Never bind, copy or resolve a framebuffer here.
+    if(!glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST)||!glIsEnabled(GL_BLEND)){
+        fog_coverage_fallback("native draw enables");return DK2ML_CALL_ORIGINAL;
+    }
     glGetBooleanv(GL_DEPTH_WRITEMASK,&write);
     glGetIntegerv(GL_DEPTH_FUNC,&df);glGetIntegerv(GL_STENCIL_FUNC,&sf);
     glGetIntegerv(GL_STENCIL_REF,&sr);glGetIntegerv(GL_STENCIL_VALUE_MASK,&sm);
     glGetIntegerv(GL_BLEND_SRC,&src);glGetIntegerv(GL_BLEND_DST,&dst);
-    if(!fog_fix_state_matches(true,write!=0,true,true,df,sf,sr,sm,src,dst))return DK2ML_CALL_ORIGINAL;
+    if(!fog_fix_state_matches(true,write!=0,true,true,df,sf,sr,sm,src,dst)){
+        fog_coverage_fallback("native draw state");return DK2ML_CALL_ORIGINAL;
+    }
     // Three descriptors, first position at +8, index=0, size=3, native
     // attribute-type enum=6, stride=24. Verified wrapper at 0x1a9af0
     // and call-site constants 0x76bd30/0x76bd10/0x76bf90.
@@ -109,9 +131,9 @@ static int fog_coverage_pre(DK2ML_Regs *r,void *u){
         fog_uniform_matrix(loc,1,GL_FALSE,adjusted);
     }
     r->scratch[0]=pos;
-    if(!fog_coverage_reported||fog_trace.active){
-        api->Log("TOC FOG coverage: native half %.3f/%.3f plane %.3f -> X %.3f..%.3f Z %.3f..%.3f far-depth=%d",
-            hx,hz,depth[0],fit.min_x,fit.max_x,fit.min_z,fit.max_z,fit.far_depth);
+    if(!fog_coverage_reported){
+        api->Log("TOC FOG coverage: native half %.3f/%.3f plane %.3f -> X %.3f..%.3f Z %.3f..%.3f far-depth=%d framebuffer=%d",
+            hx,hz,depth[0],fit.min_x,fit.max_x,fit.min_z,fit.max_z,fit.far_depth,fb);
         fog_coverage_reported=true;
     }
     return DK2ML_CALL_ORIGINAL;
@@ -129,16 +151,29 @@ static void fog_coverage_post(DK2ML_Regs *r,void *u){
         api->Log("TOC FOG coverage: native stack vertex restore failed.");
     fog_coverage_save.vertices=0;fog_coverage_save.projection_changed=false;
 }
+// Scope the correction to the renderer copy of the active TOC mission camera.
+static int fog_vol_pre(DK2ML_Regs *r,void *u){
+    (void)u;r->scratch[0]=fog_coverage_renderer;
+    uintptr_t mission=render_mission_camera(),renderer=(uintptr_t)DK2ML_Arg(r,0);
+    fog_coverage_renderer=fog_coverage_ready&&mission&&renderer&&
+        render_camera_matches(renderer+renderer_camera_off,mission)?renderer:0;
+    return DK2ML_CALL_ORIGINAL;
+}
+static void fog_vol_post(DK2ML_Regs *r,void *u){
+    (void)u;fog_coverage_renderer=(uintptr_t)r->scratch[0];
+}
 static void install_fog_coverage(void){
+    if(!camera_114b)return;
     // Full native argument/stride setup and exact rel32 target. The mapped
     // image identity has already been checked by TOC.
     static const unsigned char expected[]={0xc7,0x45,0xf0,0x03,0,0,0,0xc7,0x45,0x10,0x18,0,0,0,
         0xc7,0x45,0x30,0x18,0,0,0,0xc7,0x45,0x50,0x18,0,0,0,
         0xc7,0x44,0x24,0x20,0x06,0,0,0,0xe8,0x42,0x1f,0x06,0};
     unsigned char bytes[sizeof expected];
-    fog_coverage_ready=fog_trace_ready&&renderer_camera_off==0x528&&renderer_map_off==0x230&&
+    fog_coverage_ready=renderer_camera_off==0x528&&renderer_map_off==0x230&&
         renderer_map_width_off==0&&renderer_map_height_off==4&&renderer_map_depth_off==8&&
         read_at(image+0x147b85,bytes,sizeof bytes)&&!memcmp(bytes,expected,sizeof bytes)&&
+        hook_named("GameRenderer::RenderVolumetricHumanFOV",0x147310,fog_vol_pre,fog_vol_post)&&
         hook_named("Render::DrawBufferObject",0x1a9af0,fog_coverage_pre,fog_coverage_post);
     api->Log("TOC FOG viewport coverage %s (114-B)",fog_coverage_ready?"ready":"unavailable");
 }
