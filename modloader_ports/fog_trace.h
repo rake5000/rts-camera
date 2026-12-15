@@ -2,14 +2,12 @@
 #define DK2_TOC_FOG_TRACE_H
 /* Temporary manual-only diagnostic adapted from GIBe's 114-B pixel trace
    (56ed6fcb48e7ca1076bb189419932e4b017a022c). Also contains the
-   narrowly scoped 114-B grey-fog depth-test correction candidate. */
+   narrowly scoped 114-B grey-fog viewport coverage correction candidate. */
 #include <GL/gl.h>
 static void (APIENTRY *fog_bind_fb)(GLenum,GLuint);
 static void (APIENTRY *fog_bind_buffer)(GLenum,GLuint);
 static bool fog_trace_ready,fog_trace_down;
-static _Thread_local bool fog_fix_volume;
-static bool fog_fix_reported;
-enum { FOG_DRAW_TRACE=1, FOG_DRAW_DEPTH_DISABLED=2 };
+enum { FOG_DRAW_TRACE=1 };
 /* Observed in the paired 1.0.30-dev traces: return 0x147bae,
    six elements, null second argument, inside the native volumetric pass.
    Never change the FOV-volume stencil construction draws. */
@@ -24,29 +22,6 @@ static bool fog_fix_state_matches(bool depth,bool depth_write,bool stencil,bool 
         blend_src==GL_DST_COLOR&&blend_dst==GL_SRC_COLOR;
 }
 static uintptr_t fog_rva(uintptr_t p);
-static bool fog_fix_begin(DK2ML_Regs *r){
-    if(!fog_trace_ready||!r->stack||
-        !fog_fix_target(fog_fix_volume,fog_rva(r->stack[0]),r->rdx,r->r8)||
-        !wglGetCurrentContext())return false;
-    GLint fb=0,depth_func=0,stencil_func=0,stencil_ref=0,stencil_mask=0,src=0,dst=0;
-    GLboolean write=GL_TRUE;
-    glGetIntegerv(0x8ca6,&fb);
-    if(fb!=0||!glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST)||!glIsEnabled(GL_BLEND))return false;
-    glGetBooleanv(GL_DEPTH_WRITEMASK,&write);
-    glGetIntegerv(GL_DEPTH_FUNC,&depth_func);
-    glGetIntegerv(GL_STENCIL_FUNC,&stencil_func);
-    glGetIntegerv(GL_STENCIL_REF,&stencil_ref);
-    glGetIntegerv(GL_STENCIL_VALUE_MASK,&stencil_mask);
-    glGetIntegerv(GL_BLEND_SRC,&src);glGetIntegerv(GL_BLEND_DST,&dst);
-    if(!fog_fix_state_matches(true,write!=0,true,true,depth_func,stencil_func,stencil_ref,stencil_mask,src,dst))return false;
-    // Keep stencil, colour masks, blend, cull and all other state native.
-    glDisable(GL_DEPTH_TEST);
-    if(!fog_fix_reported){
-        api->Log("TOC FOG fix active: native final darkening draw 0x147bae, depth test temporarily disabled.");
-        fog_fix_reported=true;
-    }
-    return true;
-}
 static const unsigned char *fog_shader_global;
 static struct {char vertex[160],fragment[160];uint64_t flags;} fog_shaders[4096];
 static _Thread_local struct {
@@ -148,15 +123,17 @@ static void fog_game_post(DK2ML_Regs *r,void *u){
     FogPixel p=fog_trace_pixel();api->Log("TOC FOG end #%u draws=%u reported=%u final=%08x valid=%d",fog_trace.serial,fog_trace.draws,fog_trace.reported,p.color,p.valid);
     fog_trace.active=false;fog_trace.in_draw=false;
 }
+#include "fog_coverage.h"
 static int fog_vol_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=fog_trace.active;
-    r->scratch[1]=fog_fix_volume;
-    fog_fix_volume=fog_trace_ready&&render_mission_camera()!=0;
+    r->scratch[1]=fog_coverage_renderer;
+    uintptr_t mission=render_mission_camera(),renderer=(uintptr_t)DK2ML_Arg(r,0);
+    fog_coverage_renderer=mission&&renderer&&render_camera_matches(renderer+renderer_camera_off,mission)?renderer:0;
     if(fog_trace.active){fog_trace.vol++;FogPixel p=fog_trace_pixel();api->Log("TOC FOG volumetric entry rgba=%08x stencil=%d valid=%d",p.color,p.stencil,p.valid);}
     return DK2ML_CALL_ORIGINAL;
 }
 static void fog_vol_post(DK2ML_Regs *r,void *u){
-    (void)u;fog_fix_volume=r->scratch[1]!=0;
+    (void)u;fog_coverage_renderer=(uintptr_t)r->scratch[1];
     if(r->scratch[0]&&fog_trace.active&&fog_trace.vol){FogPixel p=fog_trace_pixel();api->Log("TOC FOG volumetric exit rgba=%08x stencil=%d valid=%d",p.color,p.stencil,p.valid);fog_trace.vol--;}
 }
 static int fog_vertex_pre(DK2ML_Regs *r,void *u){
@@ -192,19 +169,6 @@ static void fog_trace_draw_post(DK2ML_Regs *r,void *u){
     api->Log("TOC FOG state viewport=%d,%d,%d,%d scissor=%d:%d,%d,%d,%d blend=%d:%x/%x depth=%d:%x/write%d cull=%d stencil=%d:%x/ref%d/mask%x/write%x/ops%x,%x,%x",fog_trace.view[0],fog_trace.view[1],fog_trace.view[2],fog_trace.view[3],fog_trace.scissor_on,fog_trace.scissor[0],fog_trace.scissor[1],fog_trace.scissor[2],fog_trace.scissor[3],fog_trace.blend,fog_trace.blend_src,fog_trace.blend_dst,fog_trace.depth,fog_trace.depth_func,fog_trace.depth_write,fog_trace.cull,fog_trace.stencil,fog_trace.stencil_func,fog_trace.stencil_ref,fog_trace.stencil_mask,fog_trace.stencil_write,fog_trace.stencil_fail,fog_trace.stencil_zfail,fog_trace.stencil_zpass);
     fog_shader_log((GLuint)fog_trace.program);
 }
-static int fog_draw_pre(DK2ML_Regs *r,void *u){
-    // Apply the correction independently of manual tracing. The tracer then
-    // sees the actual draw state, including the disabled depth test.
-    bool changed=fog_fix_begin(r);
-    int action=fog_trace_draw_pre(r,u);
-    if(changed)r->scratch[0]|=FOG_DRAW_DEPTH_DISABLED;
-    return action;
-}
-static void fog_draw_post(DK2ML_Regs *r,void *u){
-    // Restore before any diagnostic readback or subsequent rendering.
-    if(r->scratch[0]&FOG_DRAW_DEPTH_DISABLED)glEnable(GL_DEPTH_TEST);
-    fog_trace_draw_post(r,u);
-}
 static void install_fog_trace(void){
     if(!camera_114b)return;
     // Exact 114-B offsets from GIBe's already validated diagnostic contract.
@@ -220,7 +184,8 @@ static void install_fog_trace(void){
     fog_trace_ready=hook_named("GameRenderer::RenderGame",0x144d50,fog_game_pre,fog_game_post)&&
         hook_named("GameRenderer::RenderVolumetricHumanFOV",0x147310,fog_vol_pre,fog_vol_post)&&
         hook_named("Render::DrawVertexArray",0x1a9a10,fog_vertex_pre,fog_vertex_post)&&
-        hook_named("Render::ActualDrawCall",0x1a9950,fog_draw_pre,fog_draw_post);
+        hook_named("Render::ActualDrawCall",0x1a9950,fog_trace_draw_pre,fog_trace_draw_post);
     api->Log("TOC FOG diagnostic %s; shader attribution %s; Ctrl+Alt+F9",fog_trace_ready?"ready":"unavailable",fog_shader_global?"ready":"unavailable");
+    install_fog_coverage();
 }
 #endif

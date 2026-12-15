@@ -25,6 +25,24 @@ int main(void){
  assert(!fog_fix_state_matches(true,false,true,true,GL_GEQUAL,GL_EQUAL,1,0xf,GL_DST_COLOR,GL_SRC_COLOR));
  assert(!fog_fix_state_matches(true,false,true,true,GL_LESS,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
  assert(!fog_fix_state_matches(true,false,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA));
+ // World plane fit in row-vector GLSL convention: camera at Y=10,
+ // looking straight down, horizontal/vertical tangents 1/.5.
+ {
+  float v[16]={1,0,0,0, 0,0,1,0, 0,1,0,-10, 0,0,0,1};
+  float p[16]={1,0,0,0, 0,2,0,0, 0,0,-101.f/99,-200.f/99, 0,0,-1,0};
+  FogCoverage fit;
+  assert(fog_fit_plane(v,p,0,2,2,&fit));
+  assert(fit.min_x<=-10&&fit.max_x>=10&&fit.min_z<=-5&&fit.max_z>=5&&!fit.far_depth);
+  assert(fog_fit_plane(v,p,0,20,20,&fit)&&fit.min_x==-20&&fit.max_x==20);
+  assert(fog_fit_plane(v,p,-200,2,2,&fit)&&fit.far_depth);
+  float far_p[16];fog_far_depth_projection(p,far_p);
+  for(int i=0;i<4;i++)assert(far_p[i]==p[i]&&far_p[4+i]==p[4+i]&&far_p[12+i]==p[12+i]&&far_p[8+i]==p[12+i]*.99999f);
+  memset(v,0,sizeof v);assert(!fog_fit_plane(v,p,0,2,2,&fit));
+  unsigned char quad[96]={0};
+  for(int i=0;i<4;i++){float pos[3]={(i==0||i==3)?-10:10,-1,i<2?20:-20};memcpy(quad+i*24,pos,12);}
+  assert(fog_quad_positions(quad,-1,10,20));
+  assert(!fog_quad_positions(quad,-2,10,20));
+ }
  int tx,ty;GLint tv[4]={10,20,1920,1080};
  assert(fog_trace_pixel_xy(.5,.5,tv,&tx,&ty)&&tx==970&&ty==560);
  assert(fog_trace_pixel_xy(0,0,tv,&tx,&ty)&&tx==10&&ty==1099);
