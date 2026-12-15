@@ -11,6 +11,20 @@ int main(void){
     assert(!ao_trace_path("data/shaders/unified.frag"));
     assert(ao_trace_candidate(0x162875u));
     assert(!ao_trace_candidate(0x162874u)&&!ao_trace_candidate(0x14b67du)&&!ao_trace_candidate(0));
+    // 115 sequence is independent of 114-B return addresses and GL IDs.
+    Ao115Stage stage=AO115_BEFORE_DEPTH;
+    assert(!ao115_candidate(&stage,"","",false,true,false));
+    assert(!ao115_candidate(&stage,"","data/shaders/gossao.frag",false,true,true));
+    assert(!ao115_candidate(&stage,"","data/shaders/linearize_depth.frag",true,true,false));
+    assert(stage==AO115_AFTER_DEPTH);
+    assert(ao115_candidate(&stage,"","",false,true,false));
+    assert(!ao115_candidate(&stage,"","",false,true,true));
+    assert(!ao115_candidate(&stage,"","",false,false,false));
+    assert(!ao115_candidate(&stage,"","data/shaders/ssao_blur.frag",false,true,false));
+    assert(stage==AO115_AFTER_BLUR&&!ao115_candidate(&stage,"","",false,true,false));
+    assert(ao115_candidate(&stage,"","data/shaders/ssao.frag",false,true,false));
+    stage=AO115_BEFORE_DEPTH;
+    assert(!ao115_candidate(&stage,"","",true,true,false)&&stage==AO115_AFTER_DEPTH);
     assert(ao_float_components(0x8b5c)==16&&ao_float_components(0x8b5b)==9);
     assert(ao_int_components(0x8b55)==4&&ao_int_components(0x8b5e)==0);
     assert(ao_sampler_target(0x8b5e)==0x0de1&&ao_sampler_target(0x9108)==0x9100);

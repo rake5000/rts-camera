@@ -25,6 +25,23 @@ static inline bool ao_trace_path(const char *s){
 static inline bool ao_trace_candidate(uintptr_t caller){
     return caller==0x162875u;
 }
+// The 115 AO return RVA is not established. Classify the observed
+// depth-producer -> AO -> blur sequence and independently named AO effects.
+// A candidate is evidence to inspect, not proof of shader identity.
+typedef enum { AO115_BEFORE_DEPTH,AO115_AFTER_DEPTH,AO115_AFTER_BLUR } Ao115Stage;
+static inline bool ao115_candidate(Ao115Stage *stage,const char *vert,const char *frag,
+    bool depth_conversion,bool offscreen,bool depth_test){
+    bool linear=ao_contains(vert,"linearize_depth")||ao_contains(frag,"linearize_depth");
+    bool blur=ao_contains(vert,"ssao_blur")||ao_contains(frag,"ssao_blur");
+    bool geometry=ao_contains(vert,"gossao")||ao_contains(frag,"gossao");
+    bool named=ao_trace_path(vert)||ao_trace_path(frag);
+    if(!offscreen||depth_test)return false;
+    if(blur){*stage=AO115_AFTER_BLUR;return false;}
+    if(linear||(*stage==AO115_BEFORE_DEPTH&&depth_conversion&&!named)){
+        *stage=AO115_AFTER_DEPTH;return false;
+    }
+    return !geometry&&(named||*stage==AO115_AFTER_DEPTH);
+}
 static inline int ao_float_components(unsigned type){
     switch(type){
         case 0x1406:return 1; // float

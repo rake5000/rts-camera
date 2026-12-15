@@ -6,7 +6,7 @@
 // layout and RequestShader contract reused from GIBe's verified 114-B selector.
 // No pixel reads, framebuffer changes, shader changes, or normal-frame GL queries.
 enum { AO_SHADER_CAP=4096, AO_DRAW_CAP=256, AO_PATH_CAP=160 };
-static uintptr_t ao_shader_manager_global;
+static uintptr_t ao_shader_manager_global,ao_request_manager_115;
 static struct {char vertex[AO_PATH_CAP],fragment[AO_PATH_CAP];uint64_t flags;} ao_paths[AO_SHADER_CAP];
 static bool ao_ready;
 static volatile LONG ao_pending,ao_sequence;
@@ -15,9 +15,10 @@ static _Thread_local struct {
     uintptr_t renderer,mission;
     unsigned count,draws,overflow,targets;
     unsigned candidates;
+    Ao115Stage stage115;
     GLuint programs[AO_SHADER_CAP];
     uint32_t shader_count;
-    struct {GLuint program;GLint fb;uintptr_t caller;unsigned draws;int handle;bool target;} groups[AO_DRAW_CAP];
+    struct {GLuint program;GLint fb;uintptr_t caller;unsigned draws;int handle;bool target,candidate;unsigned first,last;} groups[AO_DRAW_CAP];
 } ao_capture;
 static void (APIENTRY *ao_get_program)(GLuint,GLenum,GLint*);
 static void (APIENTRY *ao_get_active)(GLuint,GLuint,GLsizei,GLsizei*,GLint*,GLenum*,char*);
@@ -83,6 +84,20 @@ static void ao_shader_post(DK2ML_Regs *r,void *u){
     ao_read_path((uintptr_t)r->scratch[1],ao_paths[handle].vertex);
     ao_read_path((uintptr_t)r->scratch[2],ao_paths[handle].fragment);
     ao_paths[handle].flags=r->scratch[3];
+}
+// 115 RequestShader receives the manager in RCX. Its verified table/count
+// offsets survive, but the old RIP-relative global lookup does not.
+static void ao_shader115_post(DK2ML_Regs *r,void *u){
+    uintptr_t manager=(uintptr_t)r->scratch[0],table=0,obj=0;
+    uint32_t count=0,handle=(uint32_t)r->rax;GLuint program=0;
+    if(!manager||!read_at(manager+0x20040,&table,sizeof table)||!table||
+       !read_at(manager+0x20048,&count,sizeof count)||count>AO_SHADER_CAP||handle>=count||
+       !read_at(table+(uintptr_t)handle*sizeof obj,&obj,sizeof obj)||!obj||
+       !read_at(obj,&program,sizeof program)||!program)return;
+    if(ao_request_manager_115!=manager){
+        memset(ao_paths,0,sizeof ao_paths);ao_request_manager_115=manager;
+    }
+    ao_shader_post(r,u);
 }
 static void ao_snapshot_programs(void){
     uintptr_t manager=0,table=0,objects[AO_SHADER_CAP];uint32_t count=0;
@@ -258,38 +273,49 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     if(!ao_gl_ready()){api->Log("TOC AO %ld GL diagnostic bindings unavailable",id);return DK2ML_CALL_ORIGINAL;}
     ao_capture.id=id;ao_capture.renderer=renderer;ao_capture.mission=mission;
     ao_capture.count=ao_capture.draws=ao_capture.overflow=ao_capture.targets=ao_capture.candidates=0;
+    ao_capture.stage115=AO115_BEFORE_DEPTH;
     ao_snapshot_programs();
     r->scratch[0]=(uint64_t)id;
-    api->Log("TOC AO %ld begin shaders=%u",id,ao_capture.shader_count);
+    api->Log("TOC AO %ld begin build=%s shaders=%u",id,camera_115?"115":"114-B",ao_capture.shader_count);
     ao_camera("mission",mission);
     return DK2ML_CALL_ORIGINAL;
 }
 static int ao_draw_pre(DK2ML_Regs *r,void *u){
     (void)u;
     if(!ao_capture.id||!wglGetCurrentContext())return DK2ML_CALL_ORIGINAL;
+    uintptr_t caller=r->stack?fog_rva(r->stack[0]):0;
+    // On 115 the actual GL exports are shared with GIBe and other code.
+    // Count only submissions directly from the exact game image.
+    if(camera_115&&(!caller||caller>=0x155d000u))return DK2ML_CALL_ORIGINAL;
     GLint program=0,fb=0;glGetIntegerv(0x8b8d,&program);glGetIntegerv(0x8ca6,&fb);
     if(program<=0)return DK2ML_CALL_ORIGINAL;
-    uintptr_t caller=r->stack?fog_rva(r->stack[0]):0;
     ao_capture.draws++;
-    for(unsigned i=0;i<ao_capture.count;i++){
-        if(ao_capture.groups[i].program==(GLuint)program&&ao_capture.groups[i].fb==fb&&ao_capture.groups[i].caller==caller){
-            ao_capture.groups[i].draws++;return DK2ML_CALL_ORIGINAL;
-        }
-    }
-    if(ao_capture.count>=AO_DRAW_CAP){ao_capture.overflow++;return DK2ML_CALL_ORIGINAL;}
-    unsigned i=ao_capture.count++;
+    // Use an already classified group for repeated draws within the same
+    // phase, but permit a later candidate with the same program and caller.
     int handle=ao_shader_handle((GLuint)program);
     // A native shader requested/linked after RenderGame entry may not yet be
     // in the snapshot. Refresh only when the program is unrecognized.
     if(handle<0){ao_snapshot_programs();handle=ao_shader_handle((GLuint)program);}
     const char *vert=handle>=0?ao_paths[handle].vertex:"";
     const char *frag=handle>=0?ao_paths[handle].fragment:"";
-    bool candidate=ao_trace_candidate(caller);
     bool depth=fog_get_uniform_location((GLuint)program,"zLinearConversion")>=0;
+    bool candidate=camera_115?ao115_candidate(&ao_capture.stage115,vert,frag,depth,fb>0,glIsEnabled(GL_DEPTH_TEST)!=0):
+        ao_trace_candidate(caller);
     bool target=candidate||ao_trace_path(vert)||ao_trace_path(frag)||depth;
+    for(unsigned i=0;i<ao_capture.count;i++){
+        if(ao_capture.groups[i].program==(GLuint)program&&ao_capture.groups[i].fb==fb&&
+           ao_capture.groups[i].caller==caller&&ao_capture.groups[i].candidate==candidate){
+            ao_capture.groups[i].draws++;ao_capture.groups[i].last=ao_capture.draws;
+            return DK2ML_CALL_ORIGINAL;
+        }
+    }
+    if(ao_capture.count>=AO_DRAW_CAP){ao_capture.overflow++;return DK2ML_CALL_ORIGINAL;}
+    unsigned i=ao_capture.count++;
     ao_capture.groups[i].program=(GLuint)program;ao_capture.groups[i].fb=fb;
     ao_capture.groups[i].caller=caller;ao_capture.groups[i].draws=1;
     ao_capture.groups[i].handle=handle;ao_capture.groups[i].target=target;
+    ao_capture.groups[i].candidate=candidate;
+    ao_capture.groups[i].first=ao_capture.groups[i].last=ao_capture.draws;
     if(!target)return DK2ML_CALL_ORIGINAL;
     ao_capture.targets++;
     uintptr_t renderer_camera=ao_capture.renderer+renderer_camera_off;
@@ -300,8 +326,9 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     }
     if(candidate){
         ao_capture.candidates++;
-        api->Log("TOC AO %ld exact candidate program=%d caller=0x%llx handle=%d",
-            ao_capture.id,program,(unsigned long long)caller,handle);
+        api->Log("TOC AO %ld %s candidate program=%d caller=0x%llx handle=%d draw=%u stage=%d",
+            ao_capture.id,camera_115?"sequence/path":"exact",program,(unsigned long long)caller,handle,
+            ao_capture.draws,(int)ao_capture.stage115);
     }
     GLint viewport[4]={0},samples=0,buffer=0,depth_func=0;
     GLdouble range[2]={0};
@@ -317,8 +344,12 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     }
     ao_uniforms((GLuint)program);
     if(candidate){
-        ao_shader_sources((GLuint)program);
-        ao_uniform_blocks((GLuint)program);
+        // Keep full source/block capture once per candidate program per
+        // frame, while recording uniforms and camera at every new group.
+        bool already=false;
+        for(unsigned j=0;j<i;j++)
+            if(ao_capture.groups[j].candidate&&ao_capture.groups[j].program==(GLuint)program)already=true;
+        if(!already){ao_shader_sources((GLuint)program);ao_uniform_blocks((GLuint)program);}
     }
     return DK2ML_CALL_ORIGINAL;
 }
@@ -327,19 +358,73 @@ static void ao_game_post(DK2ML_Regs *r,void *u){
     if(!r->scratch[0]||ao_capture.id!=(LONG)r->scratch[0])return;
     for(unsigned i=0;i<ao_capture.count;i++){
         int h=ao_capture.groups[i].handle;
-        api->Log("TOC AO %ld group program=%u handle=%d caller=0x%llx fb=%d draws=%u target=%d vertex=%s fragment=%s flags=%llx",
+        api->Log("TOC AO %ld group program=%u handle=%d caller=0x%llx fb=%d draws=%u target=%d candidate=%d first=%u last=%u vertex=%s fragment=%s flags=%llx",
             ao_capture.id,ao_capture.groups[i].program,h,(unsigned long long)ao_capture.groups[i].caller,
             ao_capture.groups[i].fb,ao_capture.groups[i].draws,ao_capture.groups[i].target,
+            ao_capture.groups[i].candidate,ao_capture.groups[i].first,ao_capture.groups[i].last,
             h>=0?ao_paths[h].vertex:"?",h>=0?ao_paths[h].fragment:"?",
             (unsigned long long)(h>=0?ao_paths[h].flags:0));
     }
     api->Log("TOC AO %ld end draws=%u groups=%u targets=%u candidates=%u overflow=%u",ao_capture.id,ao_capture.draws,ao_capture.count,ao_capture.targets,ao_capture.candidates,ao_capture.overflow);
     ao_capture.id=0;
 }
+// 115 binding evidence: GIBe renderer_115.h at 20e4ba816da784a1e395ae868c9079f22bc00c2d.
+// TOC already verified the exact mapped 115 PE identity at initialization.
+// Check only the ABI and import contracts consumed by this optional trace.
+static void *ao115_gl_target(uintptr_t call_rva,uintptr_t slot,const char *name){
+    unsigned char call[6];int32_t rel;
+    if(!read_at(image+call_rva,call,sizeof call)||call[0]!=0xff||call[1]!=0x15)return NULL;
+    memcpy(&rel,call+2,sizeof rel);
+    if((intptr_t)call_rva+6+rel!=(intptr_t)slot)return NULL;
+    HMODULE gl=GetModuleHandleW(L"opengl32.dll");
+    void *target=gl?(void*)GetProcAddress(gl,name):NULL;
+    if(!target)return NULL;
+    // SymTest maps the game image without resolving its imports.
+    if(image==(uintptr_t)GetModuleHandleW(NULL)){
+        void *bound=NULL;
+        if(!read_at(image+slot,&bound,sizeof bound)||bound!=target)return NULL;
+    }
+    return target;
+}
+static void install_ao_trace_115(void){
+    if(!render_camera_size)return;
+    uintptr_t game=(uintptr_t)api->ResolveSymbol("GameRenderer::RenderGame");
+    uintptr_t request=(uintptr_t)api->ResolveSymbol("CShaderManager::RequestShader");
+    static const unsigned char table_code[]={0x3b,0x82,0x48,0,0x02,0,0x7d,0x10,0x48,0x8b,0xc8,0x48,0x8b,0x82,0x40,0,0x02,0,0x48,0x8d,0x14,0xc8,0xeb,0x07,0x48,0x8b,0x92,0x40,0,0x02,0};
+    unsigned char actual[sizeof table_code];
+    // Exact symbol RVAs and table layout; do not compare a shared hook's
+    // entry bytes after another plugin has installed its detour.
+    if(game!=image+0x157700||request!=image+0x1cb680||
+       !render_symbol_in_image(game,true)||!render_symbol_in_image(request,true)||
+       !read_at(image+0x15a718,actual,sizeof actual)||memcmp(actual,table_code,sizeof actual)){
+        api->Log("TOC AO diagnostics unavailable on 115: game/shader registry contract");return;
+    }
+    void *elements=ao115_gl_target(0x185661,0x768778,"glDrawElements");
+    void *arrays=ao115_gl_target(0x18566e,0x768780,"glDrawArrays");
+    if(!elements||!arrays||elements!=ao115_gl_target(0x16e1eb,0x768778,"glDrawElements")||
+       arrays!=ao115_gl_target(0x16e1f8,0x768780,"glDrawArrays")){
+        api->Log("TOC AO diagnostics unavailable on 115: GL import contract");return;
+    }
+    ao_shader_manager_global=(uintptr_t)&ao_request_manager_115;
+    void *targets[]={(void*)request,(void*)game,elements,arrays};
+    DK2ML_PreFn pre[]={ao_shader_pre,ao_game_pre,ao_draw_pre,ao_draw_pre};
+    DK2ML_PostFn post[]={ao_shader115_post,ao_game_post,NULL,NULL};
+    unsigned created=0,enabled_count=0;
+    for(;created<4;created++)
+        if(api->CreateSafeHook(targets[created],pre[created],post[created],NULL)!=DK2ML_OK)break;
+    if(created==4){
+        for(;enabled_count<4;enabled_count++)
+            if(api->EnableHook(targets[enabled_count])!=DK2ML_OK)break;
+    }
+    if(enabled_count!=4){
+        for(unsigned i=0;i<enabled_count;i++)api->DisableHook(targets[i]);
+        api->Log("TOC AO diagnostics unavailable on 115: hook registration created=%u enabled=%u",created,enabled_count);return;
+    }
+    ao_ready=true;
+    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F8 captures one frame via direct GL submissions.");
+}
 static void install_ao_trace(void){
-    // ActualDrawCall is inlined on 115. Its old caller and shader trace
-    // contract do not survive; this diagnostic is not a camera dependency.
-    if(camera_115){api->Log("TOC AO diagnostics unavailable on 115: native draw inlined");return;}
+    if(camera_115){install_ao_trace_115();return;}
     if(!camera_114b||!render_camera_size)return;
     uintptr_t unified=(uintptr_t)api->ResolveSymbol("GameRenderer::SetUnifiedTextures");
     uintptr_t vol=(uintptr_t)api->ResolveSymbol("GameRenderer::RenderVolumetricHumanFOV");
