@@ -133,47 +133,67 @@ static void ao_probe_compare_depth(void){
             ao_depth_expected(hw->values[c][worst],ao_probe.conversion));
     }
 }
-static bool ao_probe_block(GLuint program,float eye[3],float map[4]){
-    // unified_uniforms.h: std140 block "uniforms", map at 0, eye at 16.
-    // Verify active uniform offsets and common block index at runtime.
-    if(!ao_valid_proc((uintptr_t)ao_probe_uniform_indices)||!ao_valid_proc((uintptr_t)ao_probe_uniform_properties)||
+// Reflect the actual active member offsets and types. Map size is optional;
+// the camera eye can be inspected even if the other member was optimized out.
+static bool ao_probe_member(GLuint program,const char *member,float *out,int required){
+    GLint count=0;ao_get_program(program,0x8b86,&count);
+    if(count<=0||count>512||!ao_valid_proc((uintptr_t)ao_probe_uniform_properties)||
        !ao_valid_proc((uintptr_t)ao_get_block)||!ao_valid_proc((uintptr_t)ao_get_indexed)||
-       !ao_valid_proc((uintptr_t)ao_get_indexed64)||!ao_valid_proc((uintptr_t)ao_get_buffer_bytes))return false;
-    const char *names[]={"inMapSize","inEyePos"};GLuint indices[2]={~0u,~0u};
-    ao_probe_uniform_indices(program,2,names,indices);
-    if(indices[0]==~0u||indices[1]==~0u){
-        const char *qualified[]={"uniforms.inMapSize","uniforms.inEyePos"};
-        ao_probe_uniform_indices(program,2,qualified,indices);
+       !ao_valid_proc((uintptr_t)ao_get_indexed64)||!ao_valid_proc((uintptr_t)ao_get_buffer_bytes)){
+        api->Log("TOC AO PROBE %ld fog member %s reflection bindings unavailable",ao_capture.id,member);return false;
     }
-    if(indices[0]==~0u||indices[1]==~0u)return false;
-    GLint offsets[2]={-1,-1},blocks[2]={-1,-1};
-    ao_probe_uniform_properties(program,2,indices,0x8a3b,offsets); // UNIFORM_OFFSET
-    ao_probe_uniform_properties(program,2,indices,0x8a3a,blocks); // UNIFORM_BLOCK_INDEX
-    if(offsets[0]!=0||offsets[1]!=16||blocks[0]<0||blocks[0]!=blocks[1])return false;
-    GLint binding=-1,bytes=0,buffer=0,max_bindings=0;int64_t start=0,size=0;
-    ao_get_block(program,(GLuint)blocks[0],0x8a3f,&binding);
-    ao_get_block(program,(GLuint)blocks[0],0x8a40,&bytes);
-    glGetIntegerv(0x8a2f,&max_bindings);
-    if(bytes<32||binding<0||binding>=max_bindings)return false;
-    ao_get_indexed(0x8a28,(GLuint)binding,&buffer);
-    ao_get_indexed64(0x8a29,(GLuint)binding,&start);
-    ao_get_indexed64(0x8a2a,(GLuint)binding,&size);
-    if(buffer<=0||start<0||size<32||start>INTPTR_MAX-32)return false;
-    float values[8];for(int i=0;i<8;i++)values[i]=NAN;
-    ao_get_buffer_bytes((GLuint)buffer,(intptr_t)start,32,values);
-    for(int i=0;i<7;i++)if(!isfinite(values[i]))return false;
-    memcpy(map,values,16);memcpy(eye,values+4,12);
-    api->Log("TOC AO PROBE %ld fog block binding=%d buffer=%d start=%lld map=(%.7g %.7g %.7g %.7g) eye=(%.7g %.7g %.7g)",
-        ao_capture.id,binding,buffer,(long long)start,map[0],map[1],map[2],map[3],eye[0],eye[1],eye[2]);
-    return true;
+    for(GLint i=0;i<count;i++){
+        char name[256]={0};GLsizei length=0;GLint size=0;GLenum type=0;
+        ao_get_active(program,(GLuint)i,sizeof name,&length,&size,&type,name);
+        if(length<=0||length>=(GLsizei)sizeof name-1||!ao_uniform_member(name,member))continue;
+        int n=ao_float_components(type);
+        GLuint index=(GLuint)i;GLint offset=-1,block=-1;
+        ao_probe_uniform_properties(program,1,&index,0x8a3b,&offset);
+        ao_probe_uniform_properties(program,1,&index,0x8a3a,&block);
+        api->Log("TOC AO PROBE %ld fog reflected %s index=%u type=0x%x count=%d block=%d offset=%d",ao_capture.id,name,index,(unsigned)type,size,block,offset);
+        if(n<required||n>4||size!=1)return false;
+        if(block<0){
+            GLint loc=fog_get_uniform_location(program,name);
+            if(loc<0)return false;
+            float values[4]={NAN,NAN,NAN,NAN};fog_get_uniform_fv(program,loc,values);
+            for(int j=0;j<required;j++)if(!isfinite(values[j]))return false;
+            memcpy(out,values,(size_t)required*sizeof(float));return true;
+        }
+        GLint binding=-1,bytes=0,buffer=0,max_bindings=0;int64_t start=0,range=0;
+        ao_get_block(program,(GLuint)block,0x8a3f,&binding);
+        ao_get_block(program,(GLuint)block,0x8a40,&bytes);
+        glGetIntegerv(0x8a2f,&max_bindings);
+        if(binding<0||binding>=max_bindings||!ao_uniform_range(offset,n,bytes))return false;
+        ao_get_indexed(0x8a28,(GLuint)binding,&buffer);
+        ao_get_indexed64(0x8a29,(GLuint)binding,&start);
+        ao_get_indexed64(0x8a2a,(GLuint)binding,&range);
+        // BindBufferBase may expose a zero indexed range; use actual buffer
+        // size only for a zero start, never for a nonzero bound range.
+        if(buffer>0&&start==0&&range==0){
+            void (APIENTRY *get_size)(GLuint,GLenum,int64_t*)=(void*)wglGetProcAddress("glGetNamedBufferParameteri64v");
+            if(ao_valid_proc((uintptr_t)get_size))get_size((GLuint)buffer,0x8764,&range);
+        }
+        api->Log("TOC AO PROBE %ld fog member %s binding=%d buffer=%d start=%lld range=%lld block-bytes=%d",
+            ao_capture.id,name,binding,buffer,(long long)start,(long long)range,bytes);
+        if(buffer<=0||start<0||range<(int64_t)offset+n*4||start>INTPTR_MAX-offset-n*4)return false;
+        float values[4]={NAN,NAN,NAN,NAN};
+        ao_get_buffer_bytes((GLuint)buffer,(intptr_t)(start+offset),n*4,values);
+        for(int j=0;j<required;j++)if(!isfinite(values[j]))return false;
+        memcpy(out,values,(size_t)required*sizeof(float));return true;
+    }
+    api->Log("TOC AO PROBE %ld fog member %s not active; active uniforms=%d",ao_capture.id,member,count);
+    return false;
 }
 static void ao_probe_fog(GLuint program){
-    float eye[3],map[4],inv[16],corners[4][3],mission[3];
+    float eye[3],map[4]={NAN,NAN,NAN,NAN},inv[16],corners[4][3],mission[3];
     GLint loc=fog_get_uniform_location(program,"inInvViewMatrix");
-    if(loc<0||!ao_probe_block(program,eye,map)){
-        api->Log("TOC AO PROBE %ld fog world reconstruction unavailable: inverse view or verified eye/map UBO",ao_capture.id);return;
-    }
+    if(loc<0){api->Log("TOC AO PROBE %ld fog inverse view unavailable",ao_capture.id);return;}
     fog_get_uniform_fv(program,loc,inv);
+    bool actual_eye=ao_probe_member(program,"inEyePos",eye,3);
+    bool actual_map=ao_probe_member(program,"inMapSize",map,2);
+    if(!actual_eye){eye[0]=inv[3];eye[1]=inv[7];eye[2]=inv[11];}
+    api->Log("TOC AO PROBE %ld fog eye-source=%s eye=(%.7g %.7g %.7g) map-known=%d map=(%.7g %.7g)",
+        ao_capture.id,actual_eye?"active-uniform":"inverse-view-estimate",eye[0],eye[1],eye[2],actual_map,map[0],map[1]);
     for(int i=0;i<4;i++){
         char name[40];snprintf(name,sizeof name,"inFrustumCorners[%d]",i);
         loc=fog_get_uniform_location(program,name);
@@ -203,12 +223,13 @@ static void ao_probe_fog(GLuint program){
         }
     }
 }
-static void ao_probe_draw(DK2ML_Regs *r){
-    if(!r->stack)return;
+enum { AO_COLOR_COMPOSITE=1, AO_COLOR_FOG=2 };
+static unsigned ao_probe_draw(DK2ML_Regs *r){
+    if(!r->stack)return 0;
     uintptr_t caller=fog_rva(r->stack[0]);
-    if(caller!=0x1c20bcu&&caller!=0x1c4f36u)return;
+    if(caller!=0x1c20bcu&&caller!=0x1c4f36u)return 0;
     GLint current=0,fb=0;glGetIntegerv(0x8b8d,&current);glGetIntegerv(0x8ca6,&fb);
-    if(current<=0)return;
+    if(current<=0)return 0;
     GLuint p=(GLuint)current;
     int h=ao_shader_handle(p);const char *frag=h>=0?ao_paths[h].fragment:"";
     GLint loc=fog_get_uniform_location(p,"zLinearConversion");
@@ -245,6 +266,7 @@ static void ao_probe_draw(DK2ML_Regs *r){
         ao_probe.composite_seen=true;
         const char *label="ssao-before-composite";
         ao_probe_read(&ao_probe.stage,ao_probe.result,false,label);ao_probe_summary(&ao_probe.stage,label);
+        return AO_COLOR_COMPOSITE;
     }else if(!ao_probe.fog_seen&&ao115_height_fog_matches(caller,frag,fb)){
         ao_probe.fog_seen=true;
         GLuint input=ao_exp_input(p,"inTex1");
@@ -261,7 +283,9 @@ static void ao_probe_draw(DK2ML_Regs *r){
             }
         }
         ao_probe_fog(p);
+        return AO_COLOR_FOG;
     }
+    return 0;
 }
 static void ao_probe_end(void){
     api->Log("TOC AO PROBE %ld end ready=%d depth=%d ssao=%d blur-count=%u composite=%d fog=%d hardware-ok=%d linear-ok=%d",

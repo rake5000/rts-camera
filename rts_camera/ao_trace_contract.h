@@ -52,7 +52,7 @@ static inline bool ao_path_is(const char *path,const char *name){
     while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
     return !*base&&!*name;
 }
-enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4 };
+enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8 };
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
     int fb,unsigned input,unsigned output){
     return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
@@ -61,6 +61,15 @@ static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
 static inline bool ao115_height_fog_matches(uintptr_t caller,const char *path,int fb){
     return caller==0x1c4f36u&&fb==0&&
         (ao_path_is(path,"height_fog.frag")||ao_path_is(path,"height_fog_new.frag"));
+}
+// Match a reflected uniform name, including a named block instance.
+static inline bool ao_uniform_member(const char *name,const char *member){
+    if(!name||!member)return false;
+    const char *dot=strrchr(name,'.');
+    return !strcmp(dot?dot+1:name,member);
+}
+static inline bool ao_uniform_range(int offset,int components,int bytes){
+    return offset>=0&&components>=2&&components<=4&&bytes>=components*4&&offset<=bytes-components*4;
 }
 static inline unsigned ao_precision_format(unsigned current,bool want,bool owned){
     if(want&&current==0x822au)return 0x822eu; // R16 -> R32F

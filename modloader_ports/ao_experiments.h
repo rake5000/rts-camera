@@ -18,7 +18,7 @@ static _Thread_local struct {
 } ao_experiment;
 static GLenum (APIENTRY *ao_check_framebuffer)(GLenum);
 
-enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_FOG=4 };
+enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_FOG=4, AO_SEEN_FOG_STENCIL=8 };
 static bool ao_exp_report(unsigned bit){
     bool report=ao_capture.id||(ao_experiment.reported&bit)!=bit;
     ao_experiment.reported|=bit;
@@ -192,15 +192,28 @@ static int ao_experiment_draw(DK2ML_Regs *r){
     }
     return DK2ML_CALL_ORIGINAL;
 }
+static bool ao_exp_fog_stencil(DK2ML_Regs *r){
+    if(!r->stack||!wglGetCurrentContext()||fog_rva(r->stack[0])!=0x1c4f36u)return false;
+    GLint program=0,fb=0;glGetIntegerv(0x8b8d,&program);glGetIntegerv(0x8ca6,&fb);
+    if(program<=0||fb!=0)return false;
+    int handle=ao_shader_handle((GLuint)program);
+    if(handle<0||!ao115_height_fog_matches(0x1c4f36u,ao_paths[handle].fragment,fb))return false;
+    bool enabled=glIsEnabled(GL_STENCIL_TEST)!=0;
+    ao_experiment.seen|=AO_SEEN_FOG_STENCIL;
+    if(ao_exp_report(AO_SEEN_FOG_STENCIL))
+        api->Log("TOC AO experiment height-fog stencil bypass program=%d original-enabled=%d",program,enabled);
+    return enabled;
+}
 static void ao_experiment_end(void){
     if(!ao_experiment.active)return;
     unsigned expected=0;
     if((ao_experiment.mode&AO_HIGH_PRECISION)||ao_precision.texture)expected|=AO_SEEN_DEPTH;
     if(ao_experiment.mode&AO_BYPASS_SSAO)expected|=AO_SEEN_COMPOSITE;
     if(ao_experiment.mode&AO_BYPASS_HEIGHT_FOG)expected|=AO_SEEN_FOG;
+    if((ao_experiment.mode&AO_BYPASS_FOG_STENCIL)&&!(ao_experiment.mode&AO_BYPASS_HEIGHT_FOG))expected|=AO_SEEN_FOG_STENCIL;
     unsigned missing=expected&~ao_experiment.seen;
     if(missing&&ao_exp_report(missing))
-        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 fog=4)",missing);
+        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 fog=4 fog-stencil=8)",missing);
     ao_experiment.active=false;
 }
 #endif

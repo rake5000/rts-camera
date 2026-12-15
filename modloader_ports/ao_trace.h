@@ -56,13 +56,13 @@ static bool ao_gl_ready(void){
 }
 static bool ao_diagnostic_key(WPARAM key){
     if(!ao_ready||!render_mission_camera())return false;
-    if(camera_115&&(key==VK_F5||key==VK_F6||key==VK_F7)){
-        LONG bit=key==VK_F5?AO_BYPASS_SSAO:key==VK_F6?AO_HIGH_PRECISION:AO_BYPASS_HEIGHT_FOG;
+    if(camera_115&&(key==VK_F4||key==VK_F5||key==VK_F6||key==VK_F7)){
+        LONG bit=key==VK_F4?AO_BYPASS_FOG_STENCIL:key==VK_F5?AO_BYPASS_SSAO:key==VK_F6?AO_HIGH_PRECISION:AO_BYPASS_HEIGHT_FOG;
         LONG mode=InterlockedCompareExchange(&ao_experiment_mode,0,0)^bit;
         InterlockedExchange(&ao_experiment_mode,mode);
         InterlockedIncrement(&ao_experiment_revision);
-        api->Log("TOC AO experiments: bypass-ssao=%d high-precision=%d bypass-height-fog=%d",
-            (int)!!(mode&AO_BYPASS_SSAO),(int)!!(mode&AO_HIGH_PRECISION),(int)!!(mode&AO_BYPASS_HEIGHT_FOG));
+        api->Log("TOC AO experiments: bypass-ssao=%d high-precision=%d bypass-height-fog=%d bypass-fog-stencil=%d",
+            (int)!!(mode&AO_BYPASS_SSAO),(int)!!(mode&AO_HIGH_PRECISION),(int)!!(mode&AO_BYPASS_HEIGHT_FOG),(int)!!(mode&AO_BYPASS_FOG_STENCIL));
         return true;
     }
     if(key!=VK_F8)return false;
@@ -127,6 +127,7 @@ static int ao_shader_handle(GLuint program){
 }
 #include "ao_experiments.h"
 #include "ao_depth_probe.h"
+#include "ao_color_probe.h"
 static void ao_matrix(const char *label,const float values[16]){
     for(int row=0;row<4;row++)api->Log("TOC AO %ld %s matrix[%d] %.7g %.7g %.7g %.7g",
         ao_capture.id,label,row,values[row*4],values[row*4+1],values[row*4+2],values[row*4+3]);
@@ -391,11 +392,32 @@ static int ao_trace_draw_pre(DK2ML_Regs *r,void *u){
     return DK2ML_CALL_ORIGINAL;
 }
 static int ao_draw_pre(DK2ML_Regs *r,void *u){
+    r->scratch[2]=r->scratch[3]=0;
     int result=DK2ML_CALL_ORIGINAL;
     if(camera_115&&ao_experiment.active)result=ao_experiment_draw(r);
     ao_trace_draw_pre(r,u); // capture upgraded inputs and even a bypassed draw
-    if(camera_115&&ao_capture.id&&ao_probe.ready)ao_probe_draw(r);
+    if(camera_115&&ao_capture.id&&ao_probe.ready){
+        unsigned pass=ao_probe_draw(r);
+        if(pass&&ao_color_before(pass)){
+            // The SDK does not invoke the skipper's own post callback.
+            // A skipped pass has identical before/after framebuffer state.
+            if(result==DK2ML_SKIP_ORIGINAL)ao_color_after(pass);
+            else r->scratch[2]=pass;
+        }
+    }
+    // Disable only for the verified height-fog draw, after baseline state
+    // and stencil readback. The matching post restores it immediately.
+    if(result==DK2ML_CALL_ORIGINAL&&camera_115&&ao_experiment.active&&
+        (ao_experiment.mode&AO_BYPASS_FOG_STENCIL)&&ao_exp_fog_stencil(r)){
+        glDisable(GL_STENCIL_TEST);
+        r->scratch[3]=1;
+    }
     return result;
+}
+static void ao_draw_post(DK2ML_Regs *r,void *u){
+    (void)u;
+    if(r->scratch[3])glEnable(GL_STENCIL_TEST);
+    if(r->scratch[2]&&ao_capture.id)ao_color_after((unsigned)r->scratch[2]);
 }
 static void ao_game_post(DK2ML_Regs *r,void *u){
     (void)u;
@@ -454,7 +476,7 @@ static void install_ao_trace_115(void){
     ao_shader_manager_global=(uintptr_t)&ao_request_manager_115;
     void *targets[]={(void*)request,(void*)game,elements,arrays};
     DK2ML_PreFn pre[]={ao_shader_pre,ao_game_pre,ao_draw_pre,ao_draw_pre};
-    DK2ML_PostFn post[]={ao_shader115_post,ao_game_post,NULL,NULL};
+    DK2ML_PostFn post[]={ao_shader115_post,ao_game_post,ao_draw_post,ao_draw_post};
     unsigned created=0,enabled_count=0;
     for(;created<4;created++)
         if(api->CreateSafeHook(targets[created],pre[created],post[created],NULL)!=DK2ML_OK)break;
@@ -467,7 +489,7 @@ static void install_ao_trace_115(void){
         api->Log("TOC AO diagnostics unavailable on 115: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
-    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F5 bypass SSAO, F6 R32F depth, F7 bypass height fog, F8 capture; all overrides off.");
+    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F4 bypass fog stencil, F5 bypass SSAO, F6 R32F depth, F7 bypass height fog, F8 capture; all overrides off.");
 }
 static void install_ao_trace(void){
     if(camera_115){install_ao_trace_115();return;}

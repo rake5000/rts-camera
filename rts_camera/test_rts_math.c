@@ -36,6 +36,11 @@ int main(void){
     assert(ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog.frag",0));
     assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog_editor.frag",0));
     assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/map_exterior.frag",0));
+    assert(ao_uniform_member("inEyePos","inEyePos"));
+    assert(ao_uniform_member("uniforms.inEyePos","inEyePos"));
+    assert(!ao_uniform_member("inEyePosition","inEyePos"));
+    assert(ao_uniform_range(16,3,32)&&ao_uniform_range(0,2,8));
+    assert(!ao_uniform_range(-1,3,32)&&!ao_uniform_range(24,3,32));
     assert(ao_precision_format(0x822a,true,false)==0x822e);
     assert(ao_precision_format(0x822e,false,true)==0x822a);
     assert(ao_precision_format(0x822e,false,false)==0x822e);
