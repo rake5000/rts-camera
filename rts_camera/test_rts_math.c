@@ -43,8 +43,8 @@ int main(void){
         assert(rts_adaptive_clip(e,-25,45,20,small,&n,&f)&&near(n,1.5f));
         n=0;f=110;assert(!rts_adaptive_clip(e,-25,45,20,large,&n,&f)&&n==0&&f==110);
     }
-    // Shadow fit: clip the actual view against map top/bottom, stretch
-    // toward the sun, and quantize upward; culling widens only temporarily.
+    // Shadow fit: intersect the entire map volume, stretch toward the sun,
+    // and quantize upward; culling widens only temporarily.
     {
         float view[16]={1,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1};
         RtsShadowMap map={100,100,0,10};RtsShadowRect base,stretched;
@@ -65,6 +65,47 @@ int main(void){
         assert(!rts_shadow_full_rect((RtsShadowMap){100,100,10,0},&full));
         assert(near(rts_cull_diagnostic_fov(45,false),rts_cull_fov(45)));
         assert(rts_cull_diagnostic_fov(45,true)==120);
+        // A view wholly outside the map uses the conservative stand-in,
+        // never the original native camera solely because the fit is empty.
+        assert(rts_shadow_choose_rect(view,e,45,1,map,(RtsVec){0,-1,0},false,&base)==RTS_SHADOW_FULL_FALLBACK);
+        assert(near(base.min_x,full.min_x)&&near(base.max_z,full.max_z));
+        assert(rts_shadow_choose_rect(view,e,45,1,map,(RtsVec){0,-1,0},true,&base)==RTS_SHADOW_FULL_OVERRIDE);
+        assert(rts_shadow_choose_rect(view,e,45,1,(RtsShadowMap){100,100,10,0},
+            (RtsVec){0,-1,0},false,&base)==RTS_SHADOW_NONE);
+    }
+    {
+        // Reconstruct the 1.0.35-dev capture: eye below map top, just
+        // outside the west boundary. The original top/bottom-only fit
+        // returned false. Side faces must make the adaptive path succeed.
+        float y=-69.650f*0.017453292519943295f,p=-36.250f*0.017453292519943295f;
+        float sy=sinf(y),cy=cosf(y),sp=sinf(p),cp=cosf(p);
+        float view[16]={cy,0,-sy,0,sp*sy,cp,sp*cy,0,cp*sy,-sp,cp*cy,0,0,0,0,1};
+        RtsVec e={-12.7817f,2.8885f,-2.6481f},sun={-.78617f,-.61233f,.08360f};
+        RtsShadowMap map={12,6,-30.3886f,7.3f};
+        RtsShadowRect fit,vertical;
+        float aspect=3840.0f/2161;
+        assert(rts_shadow_choose_rect(view,e,20,aspect,map,sun,false,&fit)==RTS_SHADOW_ADAPTIVE);
+        assert(rts_shadow_rect(view,e,20,aspect,map,(RtsVec){0,-1,0},&vertical));
+        float distance=-e.y/sp;
+        float gx=e.x-cp*sy*distance,gz=e.z-cp*cy*distance;
+        assert(vertical.min_x<gx&&vertical.max_x>gx&&vertical.min_z<gz&&vertical.max_z>gz);
+        assert(fit.min_x<=vertical.min_x&&fit.max_x>=vertical.max_x&&
+               fit.min_z<=vertical.min_z&&fit.max_z>=vertical.max_z);
+        assert(fit.min_x>=-13.001f&&fit.max_x<=13.001f&&fit.min_z>=-7.001f&&fit.max_z<=7.001f);
+        // Very close view within a large map: remain adaptive, not full-map.
+        e=(RtsVec){0,3,0};map=(RtsShadowMap){100,100,0,10};
+        assert(rts_shadow_choose_rect(view,e,20,aspect,map,sun,false,&fit)==RTS_SHADOW_ADAPTIVE);
+        assert(fit.min_x>-50&&fit.max_x<50&&fit.min_z>-50&&fit.max_z<50);
+    }
+    {
+        // A narrow pyramid inside a tall map reaches only its far side.
+        // Its near-cap corners must contribute to the footprint as well.
+        float view[16]={0,0,1,0,0,1,0,0,1,0,0,0,0,0,0,1};
+        RtsShadowRect fit;
+        assert(rts_shadow_rect(view,(RtsVec){0,0,0},20,1,(RtsShadowMap){100,100,-100,100},
+            (RtsVec){0,-1,0},&fit));
+        assert(near(fit.min_x,-.99f)&&near(fit.max_x,101));
+        assert(fit.min_z<0&&fit.max_z>0&&fit.max_z<25);
     }
     float eye[3];rts_pose(10,20,90,60,eye);
     assert(near(sqrtf((eye[0]-10)*(eye[0]-10)+eye[1]*eye[1]+(eye[2]-20)*(eye[2]-20)),60));

@@ -24,6 +24,10 @@ static inline int rts_clip_poly(const RtsVec *in,int count,RtsVec n,RtsVec eye,f
     }
     return k;
 }
+static inline void rts_shadow_include(RtsShadowRect *r,RtsVec p){
+    r->min_x=fminf(r->min_x,p.x);r->max_x=fmaxf(r->max_x,p.x);
+    r->min_z=fminf(r->min_z,p.z);r->max_z=fmaxf(r->max_z,p.z);
+}
 static inline bool rts_shadow_rect(const float view[16],RtsVec eye,float fov,float aspect,
     RtsShadowMap map,RtsVec sun,RtsShadowRect *out){
     if(!rts_vec_valid(eye)||!rts_vec_valid(sun)||!isfinite(fov)||fov<=1||fov>=170||
@@ -33,21 +37,46 @@ static inline bool rts_shadow_rect(const float view[16],RtsVec eye,float fov,flo
     if(!rts_vec_valid(right)||!rts_vec_valid(up)||!rts_vec_valid(forward))return false;
     if(forward.y>0)forward=rts_vec_mul(forward,-1);
     float ty=tanf(fov*0.008726646259971648f)*1.05f,tx=ty*aspect;
+    if(!isfinite(tx)||!isfinite(ty))return false;
     RtsVec planes[]={rts_vec_sub(rts_vec_mul(forward,tx),right),rts_vec_add(rts_vec_mul(forward,tx),right),
                      rts_vec_sub(rts_vec_mul(forward,ty),up),rts_vec_add(rts_vec_mul(forward,ty),up)};
     RtsShadowRect r={1e30f,-1e30f,1e30f,-1e30f};
     bool any=false;
-    for(int layer=0;layer<2;layer++){
-        float y=layer?map.top:map.bottom,w=map.half_width,d=map.half_depth;
-        RtsVec a[16]={{-w,y,-d},{w,y,-d},{w,y,d},{-w,y,d}},b[16];
-        int n=rts_clip_poly(a,4,forward,eye,.01f,b);
+    const float near_depth=.01f;
+    float w=map.half_width,d=map.half_depth;
+    // The clipped volume is the map AABB intersected with the forward
+    // view pyramid. Top/bottom alone miss valid side-face intersections
+    // when the eye is below the map top, especially near map borders.
+    RtsVec corners[8];
+    for(int i=0;i<8;i++)
+        corners[i]=(RtsVec){(i&1)?w:-w,(i&2)?map.top:map.bottom,(i&4)?d:-d};
+    static const unsigned char faces[6][4]={
+        {0,1,5,4},{2,3,7,6},{0,2,6,4},{1,3,7,5},{0,1,3,2},{4,5,7,6}
+    };
+    for(int face=0;face<6;face++){
+        RtsVec a[16],b[16];
+        for(int i=0;i<4;i++)a[i]=corners[faces[face][i]];
+        // Convex quad clipped by five planes: at most nine vertices.
+        int n=rts_clip_poly(a,4,forward,eye,near_depth,b);
         for(int p=0;p<4&&n;p++){
             n=rts_clip_poly(b,n,planes[p],eye,0,a);
             memcpy(b,a,(size_t)n*sizeof *b);
         }
         for(int i=0;i<n;i++){
-            any=true;r.min_x=fminf(r.min_x,b[i].x);r.max_x=fmaxf(r.max_x,b[i].x);
-            r.min_z=fminf(r.min_z,b[i].z);r.max_z=fmaxf(r.max_z,b[i].z);
+            any=true;rts_shadow_include(&r,b[i]);
+        }
+    }
+    // With no far cap, all remaining intersection vertices are the four
+    // near-cap corners inside the map. The native camera axes are orthonormal.
+    // Include these when the eye is inside the volume; otherwise a narrow
+    // view could omit the closest part of the footprint.
+    RtsVec near_center=rts_vec_add(eye,rts_vec_mul(forward,near_depth));
+    for(int i=0;i<4;i++){
+        RtsVec p=rts_vec_add(near_center,rts_vec_add(
+            rts_vec_mul(right,near_depth*tx*((i&1)?1:-1)),
+            rts_vec_mul(up,near_depth*ty*((i&2)?1:-1))));
+        if(p.x>=-w&&p.x<=w&&p.y>=map.bottom&&p.y<=map.top&&p.z>=-d&&p.z<=d){
+            any=true;rts_shadow_include(&r,p);
         }
     }
     if(!any)return false;
@@ -61,12 +90,21 @@ static inline bool rts_shadow_rect(const float view[16],RtsVec eye,float fov,flo
     if(r.max_x<=r.min_x||r.max_z<=r.min_z)return false;
     *out=r;return true;
 }
-// Temporary diagnostic: cover the entire map independently of camera pose.
+// Conservative safety fallback and temporary full-map diagnostic override.
 static inline bool rts_shadow_full_rect(RtsShadowMap map,RtsShadowRect *out){
     if(!isfinite(map.half_width)||!isfinite(map.half_depth)||map.half_width<=0||map.half_depth<=0||
        !isfinite(map.bottom)||!isfinite(map.top)||map.top<map.bottom)return false;
     *out=(RtsShadowRect){-map.half_width-1,map.half_width+1,-map.half_depth-1,map.half_depth+1};
     return true;
+}
+typedef enum {
+    RTS_SHADOW_NONE,RTS_SHADOW_ADAPTIVE,RTS_SHADOW_FULL_OVERRIDE,RTS_SHADOW_FULL_FALLBACK
+} RtsShadowFit;
+static inline RtsShadowFit rts_shadow_choose_rect(const float view[16],RtsVec eye,float fov,float aspect,
+    RtsShadowMap map,RtsVec sun,bool force_full,RtsShadowRect *out){
+    if(!force_full&&rts_shadow_rect(view,eye,fov,aspect,map,sun,out))return RTS_SHADOW_ADAPTIVE;
+    if(!rts_shadow_full_rect(map,out))return RTS_SHADOW_NONE;
+    return force_full?RTS_SHADOW_FULL_OVERRIDE:RTS_SHADOW_FULL_FALLBACK;
 }
 static inline float rts_shadow_quantize(float v){return exp2f(ceilf(log2f(fmaxf(v,.5f))*4)/4);}
 static inline float rts_cull_fov(float fov){

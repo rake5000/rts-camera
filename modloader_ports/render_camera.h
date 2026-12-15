@@ -112,10 +112,10 @@ static int shadow_camera_pre(DK2ML_Regs *regs,void *user){
     RtsShadowMap bounds={width*.5f,height*.5f,depths[0],depths[1]};RtsShadowRect rect;
     if(id)api->Log("TOC SHADOW %ld map=%dx%d depths=(%.4f %.4f) viewport=%dx%d sun=(%.5f %.5f %.5f)",
         id,width,height,depths[0],depths[1],viewport[2],viewport[3],sun.x,sun.y,sun.z);
-    bool fit=(mode&SHADOW_DIAG_COVERAGE)?rts_shadow_full_rect(bounds,&rect):
-        rts_shadow_rect(view,eye,fov,(float)viewport[2]/viewport[3],bounds,sun,&rect);
-    if(!fit||!read_at(camera,render_shadow_copy,render_camera_size)){
-        if(id)api->Log("TOC SHADOW %ld fallback: %s",id,fit?"camera copy read":"shadow rectangle failed");
+    RtsShadowFit fit=rts_shadow_choose_rect(view,eye,fov,(float)viewport[2]/viewport[3],bounds,sun,
+        (mode&SHADOW_DIAG_COVERAGE)!=0,&rect);
+    if(fit==RTS_SHADOW_NONE||!read_at(camera,render_shadow_copy,render_camera_size)){
+        if(id)api->Log("TOC SHADOW %ld fallback: %s",id,fit==RTS_SHADOW_NONE?"invalid shadow map bounds":"camera copy read");
         return DK2ML_CALL_ORIGINAL;
     }
     float hx=rts_shadow_quantize((rect.max_x-rect.min_x)*.5f),hz=rts_shadow_quantize((rect.max_z-rect.min_z)*.5f);
@@ -132,8 +132,10 @@ static int shadow_camera_pre(DK2ML_Regs *regs,void *user){
     }
     render_ortho(render_shadow_copy,-hr,hr,-hu,hu,1,1000);
     if(id){
-        api->Log("TOC SHADOW %ld applied rect=(%.4f %.4f %.4f %.4f) quantized=(%.4f %.4f) ortho=(%.4f %.4f)",
-            id,rect.min_x,rect.max_x,rect.min_z,rect.max_z,hx,hz,hr,hu);
+        const char *fit_name=fit==RTS_SHADOW_ADAPTIVE?"adaptive":
+            fit==RTS_SHADOW_FULL_OVERRIDE?"full-override":"full-fallback";
+        api->Log("TOC SHADOW %ld applied fit=%s rect=(%.4f %.4f %.4f %.4f) quantized=(%.4f %.4f) ortho=(%.4f %.4f)",
+            id,fit_name,rect.min_x,rect.max_x,rect.min_z,rect.max_z,hx,hz,hr,hu);
         shadow_diagnostic_camera(id,"stand-in",(uintptr_t)render_shadow_copy);
     }
     DK2ML_SetArg(regs,1,(uintptr_t)render_shadow_copy);
