@@ -1,6 +1,7 @@
 #ifndef DK2_TOC_AO_TRACE_CONTRACT_H
 #define DK2_TOC_AO_TRACE_CONTRACT_H
 #include <stdbool.h>
+#include <stdint.h>
 #include <ctype.h>
 #include <string.h>
 // Diagnostic only: a native path is a stronger identifier than a generic
@@ -18,6 +19,11 @@ static inline bool ao_trace_path(const char *s){
     return ao_contains(s,"ssao")||ao_contains(s,"occlusion")||
         ao_contains(s,"linearize_depth")||ao_contains(s,"ambient_occlusion")||
         ao_contains(s,"gtao")||ao_contains(s,"hbao");
+}
+// Exact 114-B ActualDrawCall return RVA seen between depth linearization
+// and both SSAO blur passes. Do not rely on a process-local GL program ID.
+static inline bool ao_trace_candidate(uintptr_t caller){
+    return caller==0x162875u;
 }
 static inline int ao_float_components(unsigned type){
     switch(type){

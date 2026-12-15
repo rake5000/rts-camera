@@ -9,6 +9,8 @@ int main(void){
     assert(ao_trace_path("data/shaders/linearize_depth.frag"));
     assert(ao_trace_path("data/shaders/ambient_occlusion.frag"));
     assert(!ao_trace_path("data/shaders/unified.frag"));
+    assert(ao_trace_candidate(0x162875u));
+    assert(!ao_trace_candidate(0x162874u)&&!ao_trace_candidate(0x14b67du)&&!ao_trace_candidate(0));
     assert(ao_float_components(0x8b5c)==16&&ao_float_components(0x8b5b)==9);
     assert(ao_int_components(0x8b55)==4&&ao_int_components(0x8b5e)==0);
     assert(ao_sampler_target(0x8b5e)==0x0de1&&ao_sampler_target(0x9108)==0x9100);

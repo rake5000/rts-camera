@@ -1,6 +1,7 @@
 #ifndef DK2_TOC_AO_TRACE_H
 #define DK2_TOC_AO_TRACE_H
 #include "../rts_camera/ao_trace_contract.h"
+#include <stdlib.h>
 // Read-only, manually requested one-frame diagnostic. Native shader manager
 // layout and RequestShader contract reused from GIBe's verified 114-B selector.
 // No pixel reads, framebuffer changes, shader changes, or normal-frame GL queries.
@@ -13,7 +14,7 @@ static _Thread_local struct {
     LONG id;
     uintptr_t renderer,mission;
     unsigned count,draws,overflow,targets;
-    bool camera_logged;
+    unsigned candidates;
     GLuint programs[AO_SHADER_CAP];
     uint32_t shader_count;
     struct {GLuint program;GLint fb;uintptr_t caller;unsigned draws;int handle;bool target;} groups[AO_DRAW_CAP];
@@ -23,6 +24,15 @@ static void (APIENTRY *ao_get_active)(GLuint,GLuint,GLsizei,GLsizei*,GLint*,GLen
 static void (APIENTRY *ao_get_int)(GLuint,GLint,GLint*);
 static void (APIENTRY *ao_active_texture)(GLenum);
 static void (APIENTRY *ao_get_attachment)(GLenum,GLenum,GLenum,GLint*);
+// Optional inspection of driver-retained shader objects and uniform blocks.
+static void (APIENTRY *ao_get_attached)(GLuint,GLsizei,GLsizei*,GLuint*);
+static void (APIENTRY *ao_get_shader)(GLuint,GLenum,GLint*);
+static void (APIENTRY *ao_get_source)(GLuint,GLsizei,GLsizei*,char*);
+static void (APIENTRY *ao_get_block)(GLuint,GLuint,GLenum,GLint*);
+static void (APIENTRY *ao_get_block_name)(GLuint,GLuint,GLsizei,GLsizei*,char*);
+static void (APIENTRY *ao_get_indexed)(GLenum,GLuint,GLint*);
+static void (APIENTRY *ao_get_indexed64)(GLenum,GLuint,int64_t*);
+static void (APIENTRY *ao_get_buffer_bytes)(GLuint,intptr_t,intptr_t,void*);
 static bool ao_valid_proc(uintptr_t p){return p>3&&p!=(uintptr_t)-1;}
 static bool ao_gl_ready(void){
     if(!fog_coverage_proc())return false;
@@ -31,6 +41,14 @@ static bool ao_gl_ready(void){
     ao_get_int=(void*)wglGetProcAddress("glGetUniformiv");
     ao_active_texture=(void*)wglGetProcAddress("glActiveTexture");
     ao_get_attachment=(void*)wglGetProcAddress("glGetFramebufferAttachmentParameteriv");
+    ao_get_attached=(void*)wglGetProcAddress("glGetAttachedShaders");
+    ao_get_shader=(void*)wglGetProcAddress("glGetShaderiv");
+    ao_get_source=(void*)wglGetProcAddress("glGetShaderSource");
+    ao_get_block=(void*)wglGetProcAddress("glGetActiveUniformBlockiv");
+    ao_get_block_name=(void*)wglGetProcAddress("glGetActiveUniformBlockName");
+    ao_get_indexed=(void*)wglGetProcAddress("glGetIntegeri_v");
+    ao_get_indexed64=(void*)wglGetProcAddress("glGetInteger64i_v");
+    ao_get_buffer_bytes=(void*)wglGetProcAddress("glGetNamedBufferSubData");
     return ao_valid_proc((uintptr_t)ao_get_program)&&ao_valid_proc((uintptr_t)ao_get_active)&&
         ao_valid_proc((uintptr_t)ao_get_int)&&ao_valid_proc((uintptr_t)ao_active_texture)&&
         ao_valid_proc((uintptr_t)ao_get_attachment);
@@ -96,7 +114,10 @@ static void ao_camera(const char *label,uintptr_t camera){
     }
     api->Log("TOC AO %ld %s pos=(%.5f %.5f %.5f) angles=(%.3f %.3f %.3f) fov=%.4f near=%.7g far=%.7g far/near=%.7g",
         ao_capture.id,label,pos[0],pos[1],pos[2],angles[0],angles[1],angles[2],fov,n,f,n>0?f/n:0);
-    ao_matrix("view",view);ao_matrix("projection",projection);
+    char label_view[64],label_projection[64];
+    snprintf(label_view,sizeof label_view,"%s view",label);
+    snprintf(label_projection,sizeof label_projection,"%s projection",label);
+    ao_matrix(label_view,view);ao_matrix(label_projection,projection);
 }
 static void ao_sampler(GLuint program,GLint loc,GLenum type,const char *name){
     GLint unit=-1,max_units=0,prior=0,id=0,width=0,height=0,format=0;
@@ -151,6 +172,76 @@ static void ao_uniforms(GLuint program){
     }
     if(emitted>=96)api->Log("TOC AO %ld uniform capture limit reached",ao_capture.id);
 }
+// Read source only when the GL driver still retains the linked shaders.
+// Bounded chunks preserve source text without oversized Modloader lines.
+static void ao_shader_sources(GLuint program){
+    GLint count=0;ao_get_program(program,0x8b85,&count); // GL_ATTACHED_SHADERS
+    api->Log("TOC AO %ld candidate program=%u attached-shaders=%d",ao_capture.id,program,count);
+    if(count<=0||count>16||!ao_valid_proc((uintptr_t)ao_get_attached)||
+       !ao_valid_proc((uintptr_t)ao_get_shader)||!ao_valid_proc((uintptr_t)ao_get_source)){
+        api->Log("TOC AO %ld candidate source unavailable (detached shaders or missing GL bindings)",ao_capture.id);return;
+    }
+    GLuint shaders[16]={0};GLsizei n=0;ao_get_attached(program,16,&n,shaders);
+    for(GLsizei i=0;i<n&&i<16;i++){
+        GLint type=0,length=0;ao_get_shader(shaders[i],0x8b4f,&type);
+        ao_get_shader(shaders[i],0x8b88,&length);
+        if(length<=1||length>65536){
+            api->Log("TOC AO %ld shader=%u type=0x%x source unavailable length=%d",ao_capture.id,shaders[i],(unsigned)type,length);continue;
+        }
+        char *source=malloc((size_t)length);
+        if(!source)continue;
+        GLsizei written=0;ao_get_source(shaders[i],length,&written,source);
+        api->Log("TOC AO %ld shader=%u type=0x%x source-bytes=%d",ao_capture.id,shaders[i],(unsigned)type,written);
+        if(written>0&&written<length){
+            for(GLsizei start=0;start<written;){
+                GLsizei end=start;
+                while(end<written&&end-start<360&&source[end]!='\n'&&source[end]!='\r')end++;
+                api->Log("TOC AO %ld source shader=%u offset=%d %.*s",ao_capture.id,shaders[i],start,(int)(end-start),source+start);
+                if(end<written&&(source[end]=='\n'||source[end]=='\r')){
+                    char newline=source[end++];
+                    if(newline=='\r'&&end<written&&source[end]=='\n')end++;
+                }
+                start=end;
+            }
+        }
+        free(source);
+    }
+}
+// Some AO implementations place all reconstruction parameters in UBOs,
+// rather than ordinary uniforms. Read bound ranges without changing bindings.
+static void ao_uniform_blocks(GLuint program){
+    GLint count=0;ao_get_program(program,0x8a36,&count);
+    api->Log("TOC AO %ld candidate uniform-blocks=%d",ao_capture.id,count);
+    if(count<=0||count>32||!ao_valid_proc((uintptr_t)ao_get_block)||
+       !ao_valid_proc((uintptr_t)ao_get_block_name))return;
+    for(GLint i=0;i<count;i++){
+        char name[192]={0};GLsizei written=0;GLint binding=-1,bytes=0;
+        ao_get_block_name(program,(GLuint)i,sizeof name,&written,name);
+        ao_get_block(program,(GLuint)i,0x8a3f,&binding);
+        ao_get_block(program,(GLuint)i,0x8a40,&bytes);
+        GLint buffer=0,max_bindings=0;int64_t start=0,size=0;
+        glGetIntegerv(0x8a2f,&max_bindings);
+        if(binding>=0&&binding<max_bindings&&ao_valid_proc((uintptr_t)ao_get_indexed)&&
+           ao_valid_proc((uintptr_t)ao_get_indexed64)){
+            ao_get_indexed(0x8a28,(GLuint)binding,&buffer);
+            ao_get_indexed64(0x8a29,(GLuint)binding,&start);
+            ao_get_indexed64(0x8a2a,(GLuint)binding,&size);
+        }
+        api->Log("TOC AO %ld block %s binding=%d bytes=%d buffer=%d start=%lld range=%lld",
+            ao_capture.id,name,binding,bytes,buffer,(long long)start,(long long)size);
+        if(buffer<=0||start<0||bytes<=0||bytes>4096||size<bytes||
+           start>INTPTR_MAX-bytes||!ao_valid_proc((uintptr_t)ao_get_buffer_bytes))continue;
+        unsigned char data[4096]={0};
+        ao_get_buffer_bytes((GLuint)buffer,(intptr_t)start,(intptr_t)bytes,data);
+        // Emit raw 32-bit words as well as float interpretations for
+        // comparison; block layout must be established before interpretation.
+        for(int off=0;off+4<=bytes;off+=4){
+            uint32_t bits;float value;memcpy(&bits,data+off,4);memcpy(&value,data+off,4);
+            api->Log("TOC AO %ld block %s offset=%d bits=%08x float=%.9g",
+                ao_capture.id,name,off,(unsigned)bits,(double)value);
+        }
+    }
+}
 static void ao_attachment(GLenum attachment,const char *label){
     GLint type=0,object=0;
     ao_get_attachment(0x8ca9,attachment,0x8cd0,&type);
@@ -166,7 +257,7 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     if(!id)return DK2ML_CALL_ORIGINAL;
     if(!ao_gl_ready()){api->Log("TOC AO %ld GL diagnostic bindings unavailable",id);return DK2ML_CALL_ORIGINAL;}
     ao_capture.id=id;ao_capture.renderer=renderer;ao_capture.mission=mission;
-    ao_capture.count=ao_capture.draws=ao_capture.overflow=ao_capture.targets=0;ao_capture.camera_logged=false;
+    ao_capture.count=ao_capture.draws=ao_capture.overflow=ao_capture.targets=ao_capture.candidates=0;
     ao_snapshot_programs();
     r->scratch[0]=(uint64_t)id;
     api->Log("TOC AO %ld begin shaders=%u",id,ao_capture.shader_count);
@@ -193,18 +284,24 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     if(handle<0){ao_snapshot_programs();handle=ao_shader_handle((GLuint)program);}
     const char *vert=handle>=0?ao_paths[handle].vertex:"";
     const char *frag=handle>=0?ao_paths[handle].fragment:"";
-    bool target=ao_trace_path(vert)||ao_trace_path(frag)||
-        fog_get_uniform_location((GLuint)program,"zLinearConversion")>=0;
+    bool candidate=ao_trace_candidate(caller);
+    bool depth=fog_get_uniform_location((GLuint)program,"zLinearConversion")>=0;
+    bool target=candidate||ao_trace_path(vert)||ao_trace_path(frag)||depth;
     ao_capture.groups[i].program=(GLuint)program;ao_capture.groups[i].fb=fb;
     ao_capture.groups[i].caller=caller;ao_capture.groups[i].draws=1;
     ao_capture.groups[i].handle=handle;ao_capture.groups[i].target=target;
     if(!target)return DK2ML_CALL_ORIGINAL;
     ao_capture.targets++;
     uintptr_t renderer_camera=ao_capture.renderer+renderer_camera_off;
-    if(!ao_capture.camera_logged){
-        ao_capture.camera_logged=true;
-        api->Log("TOC AO %ld renderer pose matches mission=%d",ao_capture.id,render_camera_matches(renderer_camera,ao_capture.mission));
-        ao_camera("renderer",renderer_camera);
+    if(candidate||depth){
+        const char *stage=candidate?"ao-candidate":"depth-linearize";
+        api->Log("TOC AO %ld %s renderer pose matches mission=%d",ao_capture.id,stage,render_camera_matches(renderer_camera,ao_capture.mission));
+        ao_camera(stage,renderer_camera);
+    }
+    if(candidate){
+        ao_capture.candidates++;
+        api->Log("TOC AO %ld exact candidate program=%d caller=0x%llx handle=%d",
+            ao_capture.id,program,(unsigned long long)caller,handle);
     }
     GLint viewport[4]={0},samples=0,buffer=0,depth_func=0;
     GLdouble range[2]={0};
@@ -219,6 +316,10 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
         ao_attachment(0x8d00,"depth");
     }
     ao_uniforms((GLuint)program);
+    if(candidate){
+        ao_shader_sources((GLuint)program);
+        ao_uniform_blocks((GLuint)program);
+    }
     return DK2ML_CALL_ORIGINAL;
 }
 static void ao_game_post(DK2ML_Regs *r,void *u){
@@ -232,7 +333,7 @@ static void ao_game_post(DK2ML_Regs *r,void *u){
             h>=0?ao_paths[h].vertex:"?",h>=0?ao_paths[h].fragment:"?",
             (unsigned long long)(h>=0?ao_paths[h].flags:0));
     }
-    api->Log("TOC AO %ld end draws=%u groups=%u targets=%u overflow=%u",ao_capture.id,ao_capture.draws,ao_capture.count,ao_capture.targets,ao_capture.overflow);
+    api->Log("TOC AO %ld end draws=%u groups=%u targets=%u candidates=%u overflow=%u",ao_capture.id,ao_capture.draws,ao_capture.count,ao_capture.targets,ao_capture.candidates,ao_capture.overflow);
     ao_capture.id=0;
 }
 static void install_ao_trace(void){
