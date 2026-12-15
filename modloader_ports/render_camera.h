@@ -39,14 +39,14 @@ static bool render_camera_matches(uintptr_t camera,uintptr_t mission){
 }
 static bool shadow_diagnostic_key(WPARAM key){
     if(!shadow_diagnostic_ready||!render_mission_camera())return false;
-    if(key==VK_F7||key==VK_F8){
-        LONG bit=key==VK_F7?SHADOW_DIAG_COVERAGE:SHADOW_DIAG_CULL;
+    if(key==VK_F6||key==VK_F7){
+        LONG bit=key==VK_F6?SHADOW_DIAG_COVERAGE:SHADOW_DIAG_CULL;
         LONG mode=shadow_diagnostic_read(&shadow_diagnostic_mode)^bit;
         InterlockedExchange(&shadow_diagnostic_mode,mode);
         api->Log("TOC SHADOW mode coverage=%d cull=%d",(int)!!(mode&SHADOW_DIAG_COVERAGE),(int)!!(mode&SHADOW_DIAG_CULL));
         return true;
     }
-    if(key==VK_F9){
+    if(key==VK_F8){
         LONG id=InterlockedIncrement(&shadow_diagnostic_request);
         LONG mode=shadow_diagnostic_read(&shadow_diagnostic_mode);
         api->Log("TOC SHADOW capture %ld requested coverage=%d cull=%d",id,
@@ -242,7 +242,7 @@ static bool install_render_camera(void){
         api->Log("Tactical Orbit Camera: shadow/culling hook registration failed.");return false;
     }
     shadow_diagnostic_ready=true;
-    api->Log("TOC SHADOW diagnostic ready: Ctrl+Alt+F7 coverage, F8 culling, F9 capture; both overrides off.");
+    api->Log("TOC SHADOW diagnostic ready: Ctrl+Shift+F6 coverage, F7 culling, F8 capture; both overrides off.");
     api->Log("Tactical Orbit Camera: adaptive shadow/culling ready (114-B); Camera size=%u, renderer camera=%d, viewport=%d, map=%d, shadow RVA=%llx, cull RVA=%llx.",
         camera_size,renderer_camera_off,renderer_viewport_off,renderer_map_off,
         (unsigned long long)(shadow-image),(unsigned long long)(cull-image));
