@@ -61,8 +61,18 @@ static inline bool rts_shadow_rect(const float view[16],RtsVec eye,float fov,flo
     if(r.max_x<=r.min_x||r.max_z<=r.min_z)return false;
     *out=r;return true;
 }
+// Temporary diagnostic: cover the entire map independently of camera pose.
+static inline bool rts_shadow_full_rect(RtsShadowMap map,RtsShadowRect *out){
+    if(!isfinite(map.half_width)||!isfinite(map.half_depth)||map.half_width<=0||map.half_depth<=0||
+       !isfinite(map.bottom)||!isfinite(map.top)||map.top<map.bottom)return false;
+    *out=(RtsShadowRect){-map.half_width-1,map.half_width+1,-map.half_depth-1,map.half_depth+1};
+    return true;
+}
 static inline float rts_shadow_quantize(float v){return exp2f(ceilf(log2f(fmaxf(v,.5f))*4)/4);}
 static inline float rts_cull_fov(float fov){
     return fminf(120,2*atanf(tanf(fov*0.008726646259971648f)*1.5f)*57.29577951308232f);
+}
+static inline float rts_cull_diagnostic_fov(float fov,bool maximum){
+    return maximum?120.0f:rts_cull_fov(fov);
 }
 #endif

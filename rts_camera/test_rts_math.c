@@ -56,6 +56,15 @@ int main(void){
         e.x=1000;assert(!rts_shadow_rect(view,e,45,1.0f,map,(RtsVec){0,-1,0},&base));
         assert(rts_shadow_quantize(11)>=11&&rts_shadow_quantize(11)<14);
         assert(rts_cull_fov(45)>45&&rts_cull_fov(115)<=120);
+        // Diagnostics are opt-in and independent: full-map coverage works even
+        // where the normal view fit failed, and culling retains normal default.
+        RtsShadowRect full;
+        assert(rts_shadow_full_rect(map,&full));
+        assert(full.min_x==-101&&full.max_x==101&&full.min_z==-101&&full.max_z==101);
+        assert(!rts_shadow_full_rect((RtsShadowMap){0,100,0,10},&full));
+        assert(!rts_shadow_full_rect((RtsShadowMap){100,100,10,0},&full));
+        assert(near(rts_cull_diagnostic_fov(45,false),rts_cull_fov(45)));
+        assert(rts_cull_diagnostic_fov(45,true)==120);
     }
     float eye[3];rts_pose(10,20,90,60,eye);
     assert(near(sqrtf((eye[0]-10)*(eye[0]-10)+eye[1]*eye[1]+(eye[2]-20)*(eye[2]-20)),60));
