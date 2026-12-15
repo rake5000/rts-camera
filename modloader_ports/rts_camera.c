@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_115?v115:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.40-dev", "Rake5000", "", 115);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.41-dev", "Rake5000", "", 115);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;

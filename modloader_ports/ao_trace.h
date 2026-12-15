@@ -2,14 +2,14 @@
 #define DK2_TOC_AO_TRACE_H
 #include "../rts_camera/ao_trace_contract.h"
 #include <stdlib.h>
-// Read-only, manually requested one-frame diagnostic. Native shader manager
-// layout and RequestShader contract reused from GIBe's verified 114-B selector.
-// No pixel reads, framebuffer changes, shader changes, or normal-frame GL queries.
+// Manual one-frame diagnostic plus opt-in 115 rendering experiments.
+// Native shader manager layout and draw contracts reused from GIBe.
+// All experiments default off. No pixel readback or permanent shader changes.
 enum { AO_SHADER_CAP=4096, AO_DRAW_CAP=256, AO_PATH_CAP=160 };
 static uintptr_t ao_shader_manager_global,ao_request_manager_115;
 static struct {char vertex[AO_PATH_CAP],fragment[AO_PATH_CAP];uint64_t flags;} ao_paths[AO_SHADER_CAP];
 static bool ao_ready;
-static volatile LONG ao_pending,ao_sequence;
+static volatile LONG ao_pending,ao_sequence,ao_experiment_mode,ao_experiment_revision;
 static _Thread_local struct {
     LONG id;
     uintptr_t renderer,mission;
@@ -55,7 +55,17 @@ static bool ao_gl_ready(void){
         ao_valid_proc((uintptr_t)ao_get_attachment);
 }
 static bool ao_diagnostic_key(WPARAM key){
-    if(key!=VK_F8||!ao_ready||!render_mission_camera())return false;
+    if(!ao_ready||!render_mission_camera())return false;
+    if(camera_115&&(key==VK_F5||key==VK_F6||key==VK_F7)){
+        LONG bit=key==VK_F5?AO_BYPASS_SSAO:key==VK_F6?AO_HIGH_PRECISION:AO_BYPASS_HEIGHT_FOG;
+        LONG mode=InterlockedCompareExchange(&ao_experiment_mode,0,0)^bit;
+        InterlockedExchange(&ao_experiment_mode,mode);
+        InterlockedIncrement(&ao_experiment_revision);
+        api->Log("TOC AO experiments: bypass-ssao=%d high-precision=%d bypass-height-fog=%d",
+            (int)!!(mode&AO_BYPASS_SSAO),(int)!!(mode&AO_HIGH_PRECISION),(int)!!(mode&AO_BYPASS_HEIGHT_FOG));
+        return true;
+    }
+    if(key!=VK_F8)return false;
     LONG id=InterlockedIncrement(&ao_sequence);
     InterlockedExchange(&ao_pending,id);
     api->Log("TOC AO capture %ld requested",id);
@@ -115,6 +125,7 @@ static int ao_shader_handle(GLuint program){
     for(uint32_t i=0;i<ao_capture.shader_count;i++)if(ao_capture.programs[i]==program&&ao_paths[i].fragment[0])return (int)i;
     return -1;
 }
+#include "ao_experiments.h"
 static void ao_matrix(const char *label,const float values[16]){
     for(int row=0;row<4;row++)api->Log("TOC AO %ld %s matrix[%d] %.7g %.7g %.7g %.7g",
         ao_capture.id,label,row,values[row*4],values[row*4+1],values[row*4+2],values[row*4+3]);
@@ -264,10 +275,18 @@ static void ao_attachment(GLenum attachment,const char *label){
     api->Log("TOC AO %ld %s attachment=0x%x type=0x%x object=%d",ao_capture.id,label,(unsigned)attachment,(unsigned)type,object);
 }
 static int ao_game_pre(DK2ML_Regs *r,void *u){
-    (void)u;r->scratch[0]=0;
-    if(!ao_ready||ao_capture.id||!InterlockedCompareExchange(&ao_pending,0,0))return DK2ML_CALL_ORIGINAL;
+    (void)u;r->scratch[0]=r->scratch[1]=0;
+    if(!ao_ready||ao_capture.id||ao_experiment.active)return DK2ML_CALL_ORIGINAL;
+    LONG mode=camera_115?InterlockedCompareExchange(&ao_experiment_mode,0,0):0;
+    LONG pending=InterlockedCompareExchange(&ao_pending,0,0);
+    if(!mode&&!pending&&!ao_precision.texture)return DK2ML_CALL_ORIGINAL;
     uintptr_t mission=render_mission_camera(),renderer=(uintptr_t)DK2ML_Arg(r,0);
-    if(!mission||!renderer||!wglGetCurrentContext())return DK2ML_CALL_ORIGINAL;
+    HGLRC context=wglGetCurrentContext();
+    if(!renderer||!context||(!mission&&!ao_precision.texture))return DK2ML_CALL_ORIGINAL;
+    if(!mission)mode=0; // restore an upgraded depth target even after handing the camera back
+    if(camera_115&&(mode||ao_precision.texture)&&ao_experiment_begin(context,renderer,mode))
+        r->scratch[1]=1;
+    if(!pending||!mission)return DK2ML_CALL_ORIGINAL;
     LONG id=InterlockedExchange(&ao_pending,0);
     if(!id)return DK2ML_CALL_ORIGINAL;
     if(!ao_gl_ready()){api->Log("TOC AO %ld GL diagnostic bindings unavailable",id);return DK2ML_CALL_ORIGINAL;}
@@ -276,11 +295,11 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     ao_capture.stage115=AO115_BEFORE_DEPTH;
     ao_snapshot_programs();
     r->scratch[0]=(uint64_t)id;
-    api->Log("TOC AO %ld begin build=%s shaders=%u",id,camera_115?"115":"114-B",ao_capture.shader_count);
+    api->Log("TOC AO %ld begin build=%s shaders=%u experiment-mode=%ld",id,camera_115?"115":"114-B",ao_capture.shader_count,mode);
     ao_camera("mission",mission);
     return DK2ML_CALL_ORIGINAL;
 }
-static int ao_draw_pre(DK2ML_Regs *r,void *u){
+static int ao_trace_draw_pre(DK2ML_Regs *r,void *u){
     (void)u;
     if(!ao_capture.id||!wglGetCurrentContext())return DK2ML_CALL_ORIGINAL;
     uintptr_t caller=r->stack?fog_rva(r->stack[0]):0;
@@ -301,7 +320,9 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     bool depth=fog_get_uniform_location((GLuint)program,"zLinearConversion")>=0;
     bool candidate=camera_115?ao115_candidate(&ao_capture.stage115,vert,frag,depth,fb>0,glIsEnabled(GL_DEPTH_TEST)!=0):
         ao_trace_candidate(caller);
-    bool target=candidate||ao_trace_path(vert)||ao_trace_path(frag)||depth;
+    bool composite=ao_path_is(frag,"swizzle_red_to_alpha.frag");
+    bool height_fog=ao_path_is(frag,"height_fog.frag")||ao_path_is(frag,"height_fog_new.frag");
+    bool target=candidate||ao_trace_path(vert)||ao_trace_path(frag)||depth||composite||height_fog;
     for(unsigned i=0;i<ao_capture.count;i++){
         if(ao_capture.groups[i].program==(GLuint)program&&ao_capture.groups[i].fb==fb&&
            ao_capture.groups[i].caller==caller&&ao_capture.groups[i].candidate==candidate){
@@ -338,6 +359,20 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     api->Log("TOC AO %ld target program=%d handle=%d caller=0x%llx vertex=%s fragment=%s fb=%d viewport=%d,%d,%d,%d samples=%d depth=%d func=0x%x range=%.7g,%.7g blend=%d",
         ao_capture.id,program,handle,(unsigned long long)caller,vert,frag,fb,
         viewport[0],viewport[1],viewport[2],viewport[3],samples,glIsEnabled(GL_DEPTH_TEST),(unsigned)depth_func,range[0],range[1],glIsEnabled(GL_BLEND));
+    if(candidate||depth||composite||height_fog||ao_path_is(frag,"ssao_blur.frag")){
+        GLint box[4]={0},func=0,ref=0,mask=0,write_mask=0,fail=0,zfail=0,zpass=0,src=0,dst=0;
+        GLboolean color[4]={0},depth_write=0;
+        glGetIntegerv(GL_SCISSOR_BOX,box);glGetIntegerv(GL_STENCIL_FUNC,&func);
+        glGetIntegerv(GL_STENCIL_REF,&ref);glGetIntegerv(GL_STENCIL_VALUE_MASK,&mask);
+        glGetIntegerv(GL_STENCIL_WRITEMASK,&write_mask);glGetIntegerv(GL_STENCIL_FAIL,&fail);
+        glGetIntegerv(GL_STENCIL_PASS_DEPTH_FAIL,&zfail);glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS,&zpass);
+        glGetIntegerv(GL_BLEND_SRC,&src);glGetIntegerv(GL_BLEND_DST,&dst);
+        glGetBooleanv(GL_COLOR_WRITEMASK,color);glGetBooleanv(GL_DEPTH_WRITEMASK,&depth_write);
+        api->Log("TOC AO %ld state program=%d scissor=%d box=%d,%d,%d,%d stencil=%d func=0x%x ref=%d mask=0x%x write=0x%x ops=%x/%x/%x color=%d%d%d%d depth-write=%d blend=%x/%x",
+            ao_capture.id,program,glIsEnabled(GL_SCISSOR_TEST),box[0],box[1],box[2],box[3],
+            glIsEnabled(GL_STENCIL_TEST),(unsigned)func,ref,(unsigned)mask,(unsigned)write_mask,
+            (unsigned)fail,(unsigned)zfail,(unsigned)zpass,color[0],color[1],color[2],color[3],depth_write,(unsigned)src,(unsigned)dst);
+    }
     if(fb>0){
         if(buffer>=0x8ce0&&buffer<0x8cf0)ao_attachment((GLenum)buffer,"color");
         ao_attachment(0x8d00,"depth");
@@ -353,8 +388,15 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     }
     return DK2ML_CALL_ORIGINAL;
 }
+static int ao_draw_pre(DK2ML_Regs *r,void *u){
+    int result=DK2ML_CALL_ORIGINAL;
+    if(camera_115&&ao_experiment.active)result=ao_experiment_draw(r);
+    ao_trace_draw_pre(r,u); // capture upgraded inputs and even a bypassed draw
+    return result;
+}
 static void ao_game_post(DK2ML_Regs *r,void *u){
     (void)u;
+    if(r->scratch[1])ao_experiment_end();
     if(!r->scratch[0]||ao_capture.id!=(LONG)r->scratch[0])return;
     for(unsigned i=0;i<ao_capture.count;i++){
         int h=ao_capture.groups[i].handle;
@@ -421,7 +463,7 @@ static void install_ao_trace_115(void){
         api->Log("TOC AO diagnostics unavailable on 115: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
-    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F8 captures one frame via direct GL submissions.");
+    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F5 bypass SSAO, F6 R32F depth, F7 bypass height fog, F8 capture; all overrides off.");
 }
 static void install_ao_trace(void){
     if(camera_115){install_ao_trace_115();return;}

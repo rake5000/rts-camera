@@ -42,6 +42,30 @@ static inline bool ao115_candidate(Ao115Stage *stage,const char *vert,const char
     }
     return !geometry&&(named||*stage==AO115_AFTER_DEPTH);
 }
+// Exact basename attribution: avoid accidentally treating GOSSAO or
+// editor/other compositing passes as the screen-space AO composite.
+static inline bool ao_path_is(const char *path,const char *name){
+    if(!path||!name)return false;
+    const char *base=path;
+    for(const char *p=path;*p;p++)if(*p=='/'||*p=='\\')base=p+1;
+    while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
+    return !*base&&!*name;
+}
+enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4 };
+static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
+    int fb,unsigned input,unsigned output){
+    return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
+        fb==0&&input!=0&&input==output;
+}
+static inline bool ao115_height_fog_matches(uintptr_t caller,const char *path,int fb){
+    return caller==0x1c4f36u&&fb==0&&
+        (ao_path_is(path,"height_fog.frag")||ao_path_is(path,"height_fog_new.frag"));
+}
+static inline unsigned ao_precision_format(unsigned current,bool want,bool owned){
+    if(want&&current==0x822au)return 0x822eu; // R16 -> R32F
+    if(!want&&owned&&current==0x822eu)return 0x822au;
+    return current;
+}
 static inline int ao_float_components(unsigned type){
     switch(type){
         case 0x1406:return 1; // float
