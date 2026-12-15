@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <ctype.h>
 #include <string.h>
+#include <math.h>
 // Diagnostic only: a native path is a stronger identifier than a generic
 // uniform name. Include the depth producer and likely AO/composite passes.
 static inline bool ao_contains(const char *s,const char *word){
@@ -65,6 +66,30 @@ static inline unsigned ao_precision_format(unsigned current,bool want,bool owned
     if(want&&current==0x822au)return 0x822eu; // R16 -> R32F
     if(!want&&owned&&current==0x822eu)return 0x822au;
     return current;
+}
+// Match the native linearize_depth.frag equation (normalized eye depth).
+static inline float ao_depth_expected(float hardware,const float conversion[4]){
+    float d=conversion[2]*hardware+conversion[3];
+    return isfinite(hardware)&&hardware>=0&&hardware<=1&&isfinite(d)&&d>0?1.f/d:NAN;
+}
+// z_to_world.vert uses a row vector times a GLSL matrix; glGetUniformfv
+// returns columns in sequence. Corner order is BL, BR, TR, TL.
+static inline void ao_fog_world(const float corners[4][3],const float inverse[16],
+    const float eye[3],float u,float v,float linear,float out[3]){
+    float ray[3];
+    for(int k=0;k<3;k++){
+        float lo=corners[0][k]+u*(corners[1][k]-corners[0][k]);
+        float hi=corners[3][k]+u*(corners[2][k]-corners[3][k]);
+        ray[k]=lo+v*(hi-lo);
+    }
+    for(int k=0;k<3;k++)
+        out[k]=eye[k]+linear*(ray[0]*inverse[4*k]+ray[1]*inverse[4*k+1]+ray[2]*inverse[4*k+2]);
+}
+static inline int ao_probe_pixel(float fraction,int size){
+    if(size<=0||!isfinite(fraction))return -1;
+    if(fraction<=0)return 0;
+    if(fraction>=1)return size-1;
+    int p=(int)(fraction*size);return p<size?p:size-1;
 }
 static inline int ao_float_components(unsigned type){
     switch(type){

@@ -40,6 +40,24 @@ int main(void){
     assert(ao_precision_format(0x822e,false,true)==0x822a);
     assert(ao_precision_format(0x822e,false,false)==0x822e);
     assert(ao_precision_format(0x8229,true,false)==0x8229);
+    {
+        float conversion[4]={-54.5f,55.5f,-109,110};
+        assert(fabsf(ao_depth_expected(0,conversion)-1.f/110)<1e-7f);
+        assert(fabsf(ao_depth_expected(1,conversion)-1)<1e-7f);
+        assert(isnan(ao_depth_expected(-1,conversion)));
+        float corners[4][3]={{-10,-5,-100},{10,-5,-100},{10,5,-100},{-10,5,-100}};
+        float inverse[16]={1,0,0,10,0,1,0,20,0,0,1,30,0,0,0,1};
+        float eye[3]={10,20,30},world[3];
+        ao_fog_world(corners,inverse,eye,.5f,.5f,.1f,world);
+        assert(near(world[0],10)&&near(world[1],20)&&near(world[2],20));
+        ao_fog_world(corners,inverse,eye,0,1,.1f,world);
+        assert(near(world[0],9)&&near(world[1],20.5f)&&near(world[2],20));
+        float rotated[16]={0,0,1,10,0,1,0,20,-1,0,0,30,0,0,0,1};
+        ao_fog_world(corners,rotated,eye,1,0,.1f,world);
+        assert(near(world[0],0)&&near(world[1],19.5f)&&near(world[2],29));
+        assert(ao_probe_pixel(0,2161)==0&&ao_probe_pixel(1,2161)==2160);
+        assert(ao_probe_pixel(.5f,2161)==1080&&ao_probe_pixel(NAN,2161)==-1);
+    }
     assert(ao_float_components(0x8b5c)==16&&ao_float_components(0x8b5b)==9);
     assert(ao_int_components(0x8b55)==4&&ao_int_components(0x8b5e)==0);
     assert(ao_sampler_target(0x8b5e)==0x0de1&&ao_sampler_target(0x9108)==0x9100);

@@ -4,7 +4,7 @@
 #include <stdlib.h>
 // Manual one-frame diagnostic plus opt-in 115 rendering experiments.
 // Native shader manager layout and draw contracts reused from GIBe.
-// All experiments default off. No pixel readback or permanent shader changes.
+// All experiments default off. Bounded texture readback only on a requested frame.
 enum { AO_SHADER_CAP=4096, AO_DRAW_CAP=256, AO_PATH_CAP=160 };
 static uintptr_t ao_shader_manager_global,ao_request_manager_115;
 static struct {char vertex[AO_PATH_CAP],fragment[AO_PATH_CAP];uint64_t flags;} ao_paths[AO_SHADER_CAP];
@@ -126,6 +126,7 @@ static int ao_shader_handle(GLuint program){
     return -1;
 }
 #include "ao_experiments.h"
+#include "ao_depth_probe.h"
 static void ao_matrix(const char *label,const float values[16]){
     for(int row=0;row<4;row++)api->Log("TOC AO %ld %s matrix[%d] %.7g %.7g %.7g %.7g",
         ao_capture.id,label,row,values[row*4],values[row*4+1],values[row*4+2],values[row*4+3]);
@@ -293,6 +294,7 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     ao_capture.id=id;ao_capture.renderer=renderer;ao_capture.mission=mission;
     ao_capture.count=ao_capture.draws=ao_capture.overflow=ao_capture.targets=ao_capture.candidates=0;
     ao_capture.stage115=AO115_BEFORE_DEPTH;
+    if(camera_115)ao_probe_begin();
     ao_snapshot_programs();
     r->scratch[0]=(uint64_t)id;
     api->Log("TOC AO %ld begin build=%s shaders=%u experiment-mode=%ld",id,camera_115?"115":"114-B",ao_capture.shader_count,mode);
@@ -392,6 +394,7 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     int result=DK2ML_CALL_ORIGINAL;
     if(camera_115&&ao_experiment.active)result=ao_experiment_draw(r);
     ao_trace_draw_pre(r,u); // capture upgraded inputs and even a bypassed draw
+    if(camera_115&&ao_capture.id&&ao_probe.ready)ao_probe_draw(r);
     return result;
 }
 static void ao_game_post(DK2ML_Regs *r,void *u){
@@ -407,6 +410,7 @@ static void ao_game_post(DK2ML_Regs *r,void *u){
             h>=0?ao_paths[h].vertex:"?",h>=0?ao_paths[h].fragment:"?",
             (unsigned long long)(h>=0?ao_paths[h].flags:0));
     }
+    if(camera_115)ao_probe_end();
     api->Log("TOC AO %ld end draws=%u groups=%u targets=%u candidates=%u overflow=%u",ao_capture.id,ao_capture.draws,ao_capture.count,ao_capture.targets,ao_capture.candidates,ao_capture.overflow);
     ao_capture.id=0;
 }
