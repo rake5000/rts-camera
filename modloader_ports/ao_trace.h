@@ -337,6 +337,9 @@ static void ao_game_post(DK2ML_Regs *r,void *u){
     ao_capture.id=0;
 }
 static void install_ao_trace(void){
+    // ActualDrawCall is inlined on 115. Its old caller and shader trace
+    // contract do not survive; this diagnostic is not a camera dependency.
+    if(camera_115){api->Log("TOC AO diagnostics unavailable on 115: native draw inlined");return;}
     if(!camera_114b||!render_camera_size)return;
     uintptr_t unified=(uintptr_t)api->ResolveSymbol("GameRenderer::SetUnifiedTextures");
     uintptr_t vol=(uintptr_t)api->ResolveSymbol("GameRenderer::RenderVolumetricHumanFOV");

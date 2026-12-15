@@ -5,10 +5,11 @@
 #include <stdbool.h>
 #include <string.h>
 // Internal exact-build identifiers, not additional game version numbers.
-enum { CAMERA_BUILD_114_A=114, CAMERA_BUILD_114_B=11402 };
-static inline unsigned camera_114_variant(uint32_t timestamp,uint32_t image_size) {
+enum { CAMERA_BUILD_114_A=114, CAMERA_BUILD_114_B=11402, CAMERA_BUILD_115=115 };
+static inline unsigned camera_native_variant(uint32_t timestamp,uint32_t image_size) {
     if(timestamp==0x6b0f18c3 && image_size==0x14c6000)return CAMERA_BUILD_114_A;
     if(timestamp==0x6b0fe9fc && image_size==0x14a5000)return CAMERA_BUILD_114_B;
+    if(timestamp==0x6b212e63 && image_size==0x155d000)return CAMERA_BUILD_115;
     return 0;
 }
 // A-D, wait for clear, and the non-directional hold hand (WAIT_IN_PLACE).

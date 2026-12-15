@@ -99,11 +99,16 @@ int main(void) {
     assert(!upright_action_glyph(0x17a8dd,114));
     assert(!upright_action_glyph(0x17aa0d,113));
     assert(!upright_action_glyph(0x17aa0d,115));
-    assert(camera_114_variant(0x6b0f18c3,0x14c6000)==CAMERA_BUILD_114_A);
-    assert(camera_114_variant(0x6b0fe9fc,0x14a5000)==CAMERA_BUILD_114_B);
-    assert(!camera_114_variant(0x6b0fe9fc,0x14c6000));
-    assert(!camera_114_variant(0x6b0f18c3,0x14a5000));
-    assert(!camera_114_variant(0,0x14a5000));
+    assert(camera_native_variant(0x6b0f18c3,0x14c6000)==CAMERA_BUILD_114_A);
+    assert(camera_native_variant(0x6b0fe9fc,0x14a5000)==CAMERA_BUILD_114_B);
+    assert(!camera_native_variant(0x6b0fe9fc,0x14c6000));
+    assert(!camera_native_variant(0x6b0f18c3,0x14a5000));
+    assert(!camera_native_variant(0,0x14a5000));
+    assert(camera_native_variant(0x6b212e63,0x155d000)==CAMERA_BUILD_115);
+    assert(!camera_native_variant(0x6b212e63,0x14a5000));
+    assert(!camera_native_variant(0x6b0fe9fc,0x155d000));
+    // No 115 action-symbol caller has been classified yet.
+    assert(!upright_action_glyph(0x16f64b,CAMERA_BUILD_115));
     assert(upright_action_glyph(0x16f64b,CAMERA_BUILD_114_B));
     assert(!upright_action_glyph(0x16f4b7,CAMERA_BUILD_114_B));
     assert(!upright_action_glyph(0x16f7c2,CAMERA_BUILD_114_B));

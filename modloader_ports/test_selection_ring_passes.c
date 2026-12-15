@@ -50,6 +50,12 @@ int main(void){
  assert(!fog_fix_target(true,0x1472b8,0,6));
  assert(!fog_fix_target(true,0x147bae,1,6));
  assert(!fog_fix_target(true,0x147bae,0,3));
+ assert(fog_fix_target_115(true,0x15aec9,1));
+ assert(!fog_fix_target_115(false,0x15aec9,1));
+ assert(!fog_fix_target_115(true,0x15aec9,0));
+ assert(!fog_fix_target_115(true,0x15ab6e,1));
+ assert(!fog_fix_target_115(true,0x1c5120,1));
+ assert(!fog_fix_target_115(true,0x147bae,1));
  assert(fog_fix_state_matches(true,false,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
  assert(!fog_fix_state_matches(false,false,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
  assert(!fog_fix_state_matches(true,true,true,true,GL_GEQUAL,GL_EQUAL,0,0xf,GL_DST_COLOR,GL_SRC_COLOR));
@@ -107,7 +113,12 @@ int main(void){
   DK2ML_Regs draw={0};draw.stack=stack;draw.r8=(uintptr_t)desc;
   fog_coverage_ready=true;fog_coverage_renderer=(uintptr_t)scene;
   GLint targets[]={0,7,23};
-  for(unsigned i=0;i<sizeof targets/sizeof targets[0];i++){
+  for(unsigned profile=0;profile<2;profile++){
+   camera_115=profile==1;
+   stack[0]=image+(camera_115?0x15aec9:0x147bae);
+   draw.rcx=camera_115?pos:0;
+   draw.r8=camera_115?0:(uintptr_t)desc;
+   for(unsigned i=0;i<sizeof targets/sizeof targets[0];i++){
    test_fog_fb=targets[i];
    assert(fog_coverage_pre(&draw,NULL)==DK2ML_CALL_ORIGINAL);
    assert(draw.scratch[0]==pos&&fog_coverage_save.vertices==pos);
@@ -116,24 +127,31 @@ int main(void){
    for(int j=0;j<4;j++)assert(!memcmp(quad+j*24+12,original+j*24+12,12));
    fog_coverage_post(&draw,NULL);
    assert(!memcmp(quad,original,sizeof quad)&&!fog_coverage_save.vertices);
-  }
+   }
   test_fog_depth=GL_LESS;
   assert(fog_coverage_pre(&draw,NULL)==DK2ML_CALL_ORIGINAL&&!draw.scratch[0]);
   assert(!memcmp(quad,original,sizeof quad));
   test_fog_depth=GL_GEQUAL;test_fog_fb=0;
   fog_coverage_renderer=0;
   assert(fog_coverage_pre(&draw,NULL)==DK2ML_CALL_ORIGINAL&&!draw.scratch[0]);
+  fog_coverage_renderer=(uintptr_t)scene;
+  stack[0]=image+(camera_115?0x15ab6e:0x147229);
+  assert(fog_coverage_pre(&draw,NULL)==DK2ML_CALL_ORIGINAL&&!draw.scratch[0]);
+  assert(!memcmp(quad,original,sizeof quad));
+  }
+  camera_115=false;fog_coverage_renderer=0;
   fog_coverage_ready=false;fog_coverage_reported=false;fog_coverage_fallback_reported=false;
  }
  render_origin_offset=24;render_quad_offset=92;render_dirty_offset=16;
  float anchor[3]={3,.05f,7};memcpy(object+24,anchor,12);
- for(unsigned variant=112;variant<=115;++variant){
-  camera_113=variant>=113;camera_114=variant>=114;camera_114b=variant==115;
+ for(unsigned variant=112;variant<=116;++variant){
+  // 115 is the historical B fixture index; 116 is the game 115 fixture.
+  camera_113=variant>=113;camera_114=variant==114||variant==115;camera_114b=variant==115;camera_115=variant==116;
   fixed_ring_size=true;
-  uintptr_t renderer_slot=camera_114b?0x1039c50:camera_114?0x105d3f0:camera_113?0x105d3e0:0xff0e98;
-  uintptr_t endpoint=camera_114b?0x1044a08:camera_114?0x1067438:camera_113?0x1067418:0x1378d48;
+  uintptr_t renderer_slot=camera_115?0x10ec2a0:camera_114b?0x1039c50:camera_114?0x105d3f0:camera_113?0x105d3e0:0xff0e98;
+  uintptr_t endpoint=camera_115?0x10f6308:camera_114b?0x1044a08:camera_114?0x1067438:camera_113?0x1067418:0x1378d48;
   *(uintptr_t*)(world+renderer_slot)=(uintptr_t)renderer;
-  memcpy(renderer+(camera_114?0x88c:camera_113?0x888:0x840),ids,sizeof ids);
+  memcpy(renderer+((camera_114||camera_115)?0x88c:camera_113?0x888:0x840),ids,sizeof ids);
   *(uint32_t*)(world+endpoint)=0;
   // Exercise the actual pre/post render hook for all three native ring textures.
   for(int state=0;state<3;++state)for(int width=1;width<=12;++width){
@@ -149,7 +167,7 @@ int main(void){
   *(uint32_t*)(world+endpoint)=99;assert(ring_texture_kind((uintptr_t)object)==2);
   *(uint32_t*)(object+8)=ids[0];fixed_ring_size=false;DK2ML_Regs off={0};off.rcx=(uintptr_t)object;letter_quad_pre(&off,NULL);assert(!off.scratch[2]);
  }
- camera_113=camera_114=camera_114b=false;
+ camera_113=camera_114=camera_114b=camera_115=false;
  puts("PASS: actual ring classifier and render hooks fix unselected/selected/highlight textures at multiple native scales; preserve anchor, UV/color, endpoint and disabled behavior");
  // The editor can share the running state and map with normal gameplay.
  unsigned char *client=calloc(1,0x108000);assert(client);
@@ -281,6 +299,16 @@ int main(void){
  assert(pose[248]==0xa5&&pose[252]==0&&pose[372]==0xa5);
  for(unsigned i=352;i<360;i++)assert(pose[i]==0);
  assert(pose[348]==0xa5&&pose[360]==0xa5);
+ // 115 retains the same camera pose/layout with its own global slots.
+ camera_114=camera_114b=false;camera_115=true;editor_slot=image+0x8be530;
+ *(uintptr_t*)(world+0x10ec2b0)=(uintptr_t)client;
+ assert(context(&current,&map)&&current==(uintptr_t)client&&map==123);
+ *(uintptr_t*)editor_slot=1;assert(!context(&current,&map));*(uintptr_t*)editor_slot=0;
+ memset(pose,0xa5,sizeof pose);put_pose((uintptr_t)pose);
+ assert(pose[248]==0xa5&&pose[252]==0&&pose[372]==0xa5);
+ for(unsigned i=352;i<360;i++)assert(pose[i]==0);
+ assert(pose[348]==0xa5&&pose[360]==0xa5);
+ camera_115=false;
  // Exercise actual status and deployment hooks, including B's changed count
  // register. The other register deliberately contains a misleading count.
  status_render.valid=true;status_render.foot[0]=3;status_render.foot[1]=0;status_render.foot[2]=7;
@@ -303,7 +331,14 @@ int main(void){
   caller++;regs.r8=(uintptr_t)original_probe;deployment_scale_pre(&regs,NULL);assert(regs.r8==(uintptr_t)original_probe);
   yaw=0;
  }
- puts("PASS: four exact-build status-row register and deployment caller contracts");
+ // Old caller sites must never activate the unverified 115 corrections.
+ camera_114=camera_114b=false;camera_115=true;
+ uintptr_t caller=image+0x16a2d6;DK2ML_Regs regs={0};regs.stack=(void*)&caller;regs.r15=1;regs.rsi=3;
+ float initial_size[2]={.4f,.4f};memcpy(object+68,initial_size,8);
+ prepare_trooper_status(&regs,(uintptr_t)object);assert(!memcmp(object+68,initial_size,8));
+ caller=image+0x11dc5b;float probe[3]={1,0,0};regs.r8=(uintptr_t)probe;
+ assert(deployment_scale_pre(&regs,NULL)==DK2ML_CALL_ORIGINAL&&regs.r8==(uintptr_t)probe);
+ puts("PASS: four historical status-row and deployment contracts; unverified 115 callers rejected");
  free(client);
  free(world);return 0;
 }
