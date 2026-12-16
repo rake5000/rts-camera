@@ -129,6 +129,7 @@ static int ao_shader_handle(GLuint program){
 #include "ao_experiments.h"
 #include "ao_depth_probe.h"
 #include "ao_color_probe.h"
+static void ao_matrix(const char *label,const float values[16]);
 #include "ao_coverage_probe.h"
 static void ao_matrix(const char *label,const float values[16]){
     for(int row=0;row<4;row++)api->Log("TOC AO %ld %s matrix[%d] %.7g %.7g %.7g %.7g",
