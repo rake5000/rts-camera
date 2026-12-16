@@ -66,9 +66,6 @@ int main(void){
     assert(ao_fog_bits(0xff)==0x50);
     assert(ao_fog_stencil_pass(0x10)&&ao_fog_stencil_pass(0xb0));
     assert(!ao_fog_stencil_pass(0x50)&&!ao_fog_stencil_pass(0x40)&&!ao_fog_stencil_pass(0));
-    assert(ao_stencil_writer(0x10,0x1e00,0x1e00,0x1e01));
-    assert(!ao_stencil_writer(0x80,0x1e00,0x1e00,0x1e01));
-    assert(!ao_stencil_writer(0x50,0x1e00,0x1e00,0x1e00));
     assert(ao_uniform_member("inEyePos","inEyePos"));
     assert(ao_uniform_member("uniforms.inEyePos","inEyePos"));
     assert(!ao_uniform_member("inEyePosition","inEyePos"));

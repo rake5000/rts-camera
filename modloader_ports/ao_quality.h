@@ -111,8 +111,9 @@ static bool aq_input(GLuint p,const char *name,int w,int h,GLint *unit){
 }
 static bool ao_quality_replace(void){
     unsigned pass=ao_experiment.quality_pass;
-    if(!(ao_experiment.mode&AO_PIXEL_PASSES)||(pass!=AO_QUALITY_BLUR&&pass!=AO_QUALITY_COMPOSITE))return false;
+    if(pass!=AO_QUALITY_BLUR&&pass!=AO_QUALITY_COMPOSITE)return false;
     bool blur=pass==AO_QUALITY_BLUR;
+    if(!(ao_experiment.mode&(blur?AO_PIXEL_BLUR:AO_PIXEL_COMPOSITE)))return false;
     GLuint native=ao_experiment.quality_program;
     GLint vp[4]={0},old=0,vao=0,src=0,dst=0;
     glGetIntegerv(0x8b8d,&old);glGetIntegerv(GL_VIEWPORT,vp);
@@ -160,6 +161,7 @@ static bool ao_quality_replace(void){
     aq_draw_instanced(GL_TRIANGLES,0,3,1);
     aq_bind_vao((GLuint)vao);aq_use(native);
     if(cull)glEnable(GL_CULL_FACE);
+    if(blur)ao_experiment.blur_replacements++;else ao_experiment.composite_replacements++;
     unsigned bit=blur?AO_SEEN_PIXEL_BLUR:AO_SEEN_PIXEL_COMPOSITE;
     ao_experiment.seen|=bit;
     if(ao_exp_report(bit))api->Log("TOC AO pixel %s applied native=%u units=%d/%d size=%dx%d offsets=(%d,%d),(%d,%d)",

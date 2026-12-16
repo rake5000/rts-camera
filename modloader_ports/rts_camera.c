@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_115?v115:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.49-dev", "Rake5000", "", 115);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.50-dev", "Rake5000", "", 115);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -32,12 +32,6 @@ static int near_plane_offset,far_plane_offset;
 static _Thread_local uintptr_t projection_update_client;
 static _Thread_local bool projection_seen;
 static _Thread_local float projection_near,projection_far;
-// Remember the unmodified near input so the experimental 0.1 m value
-// cannot feed back into the ordinary adaptive projection on later frames.
-static uintptr_t diagnostic_near_camera;
-static float diagnostic_native_near,diagnostic_normal_near,diagnostic_normal_far;
-static bool diagnostic_near_applied;
-static bool ao_near_requested(void);
 static bool active,panning,rotating,swallowed_middle;
 static bool swallowed[256];
 static bool locked_view;
@@ -144,7 +138,6 @@ static void release_drag(void){
     if(GetCapture()==hooked_window)ReleaseCapture();
 }
 static void suspend_camera(void){
-    diagnostic_near_applied=false;diagnostic_near_camera=0;
     active=false;
     if(panning||rotating)release_drag();
     drag_settling=false;
@@ -163,14 +156,6 @@ static void hand_back_camera(void){
         uintptr_t camera=client+camera_offset;
         if(write_at(camera,&stock_pose,sizeof(stock_pose))){
             update_view_matrix((void*)camera);
-            if(camera_115&&diagnostic_near_applied&&diagnostic_near_camera==camera){
-                int width=0,height=0;
-                if(read_at(client+viewport_offset+8,&width,sizeof width)&&
-                   read_at(client+viewport_offset+12,&height,sizeof height)&&width>0&&height>0)
-                    set_projection((void*)camera,(float)width,(float)height,camera_fov,
-                        diagnostic_normal_near,diagnostic_normal_far);
-                diagnostic_near_applied=false;
-            }
             log_text(3,"DK2 Tactical Orbit Camera: restored stock camera pose.");
         }
     }
@@ -505,23 +490,13 @@ static bool camera_prepare(void *object){
     put_pose(camera);return true;
 }
 static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float *far_plane){
-    if(camera_115&&diagnostic_near_applied&&diagnostic_near_camera==camera&&
-       fabsf(*near_plane-.1f)<.00001f)
-        *near_plane=diagnostic_native_near;
-    float native_near=*near_plane;
     float bounds[6],eye[3];
     bool have_bounds=read_at(camera+bounds_offset,bounds,sizeof bounds);
     rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
     float close_height=have_bounds&&isfinite(bounds[1])&&bounds[1]>0?
         bounds[1]:stock_min_height;
-    bool ok=rts_adaptive_clip(eye,pitch,fov,close_height,
+    return rts_adaptive_clip(eye,pitch,fov,close_height,
         have_bounds?bounds:NULL,near_plane,far_plane);
-    if(ok&&camera_115){
-        diagnostic_near_camera=camera;
-        diagnostic_native_near=native_near;
-        diagnostic_normal_near=*near_plane;diagnostic_normal_far=*far_plane;
-    }
-    return ok;
 }
 static int projection_pre(DK2ML_Regs *regs,void *user){
     (void)user;
@@ -552,16 +527,6 @@ static void camera_finish(uintptr_t client,bool from_update){
         if(!read_at(camera+near_plane_offset,&n,sizeof n)||
             !read_at(camera+far_plane_offset,&f,sizeof f)||
             !adapt_projection(camera,camera_fov,&n,&f))return;
-    }
-    if(camera_115){
-        bool request=ao_near_requested();
-        bool was=diagnostic_near_applied;
-        diagnostic_near_camera=camera;
-        diagnostic_normal_near=n;diagnostic_normal_far=f;
-        diagnostic_near_applied=request;
-        if(request)n=.1f;
-        if(was!=request)api->Log("TOC AO near-plane experiment %s near=%.7g baseline=%.7g far=%.7g",
-            request?"enabled":"restored",n,diagnostic_normal_near,f);
     }
     set_projection((void*)camera,(float)width,(float)height,camera_fov,n,f);
 }

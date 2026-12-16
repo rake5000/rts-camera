@@ -52,7 +52,7 @@ static inline bool ao_path_is(const char *path,const char *name){
     while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
     return !*base&&!*name;
 }
-enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8, AO_FOG_DEPTH_CLAMP=16, AO_SMALL_NEAR=32, AO_PIXEL_PASSES=64, AO_WIDE_NORMAL=128, AO_FOG_ANALYTIC=256 };
+enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_PIXEL_BLUR=32, AO_PIXEL_COMPOSITE=64, AO_WIDE_NORMAL=128, AO_FOG_ANALYTIC=256 };
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
     int fb,unsigned input,unsigned output){
     return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
@@ -73,11 +73,8 @@ static inline bool ao115_fog_writer(uintptr_t caller,const char *vert,const char
         return (ref==0x10u&&mask==0x10u)||(ref==0u&&mask==0x40u);
     return caller==0x1c1ce2u&&!depth&&ref==0x40u&&mask==0x40u&&dfail==0x1e01u;
 }
-static inline bool ao_stencil_writer(unsigned mask,unsigned sfail,unsigned dfail,unsigned dpass){
-    return (mask&0x50u)&&(sfail!=0x1e00u||dfail!=0x1e00u||dpass!=0x1e00u);
-}
 // Fog consumer uses GL_EQUAL with ref 0x10 and mask 0x50.
-// Track relevant bits separately from the consumer's pass/fail predicate.
+// Retained for the final fog-consumer diagnostic.
 static inline unsigned ao_fog_bits(unsigned stencil){return stencil&0x50u;}
 static inline bool ao_fog_stencil_pass(unsigned stencil){return ao_fog_bits(stencil)==0x10u;}
 // The native top-face exclusion draw is a depth-independent map rectangle.
