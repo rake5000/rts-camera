@@ -49,17 +49,21 @@ static const char aq_composite[]=
     "uniform sampler2D aoTex; out vec4 outColor;\n"
     "void main(){outColor=vec4(texelFetch(aoTex,ivec2(gl_FragCoord.xy),0).r);}\n";
 #define AQ_LOAD(var,name) do{var=(void*)wglGetProcAddress(name);if(!ao_valid_proc((uintptr_t)var))return false;}while(0)
-static bool aq_bindings(void){
+static bool aq_draw_bindings(void){
     AQ_LOAD(aq_create_shader,"glCreateShader");
     AQ_LOAD(aq_shader_source,"glShaderSource");AQ_LOAD(aq_compile_shader,"glCompileShader");
     AQ_LOAD(aq_shader_iv,"glGetShaderiv");AQ_LOAD(aq_shader_log,"glGetShaderInfoLog");AQ_LOAD(aq_delete_shader,"glDeleteShader");
     AQ_LOAD(aq_create_program,"glCreateProgram");AQ_LOAD(aq_attach,"glAttachShader");AQ_LOAD(aq_link,"glLinkProgram");
     AQ_LOAD(aq_delete_program,"glDeleteProgram");AQ_LOAD(aq_use,"glUseProgram");
-    AQ_LOAD(aq_uniform1i,"glUniform1i");AQ_LOAD(aq_uniform1fv,"glUniform1fv");AQ_LOAD(aq_uniform2iv,"glUniform2iv");
     AQ_LOAD(aq_gen_vao,"glGenVertexArrays");AQ_LOAD(aq_bind_vao,"glBindVertexArray");
     // Use the separate instanced GL entrypoint rather than calling either
     // of the two exports intercepted by the diagnostic draw hooks.
     AQ_LOAD(aq_draw_instanced,"glDrawArraysInstanced");
+    return true;
+}
+static bool aq_bindings(void){
+    if(!aq_draw_bindings())return false;
+    AQ_LOAD(aq_uniform1i,"glUniform1i");AQ_LOAD(aq_uniform1fv,"glUniform1fv");AQ_LOAD(aq_uniform2iv,"glUniform2iv");
     AQ_LOAD(aq_texture_level,"glGetTextureLevelParameteriv");
     return true;
 }

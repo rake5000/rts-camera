@@ -45,6 +45,24 @@ int main(void){
     assert(ao_pixel_offset(1.f/3840,3840)==1);
     assert(ao_pixel_offset(-2.f/2161,2161)==-2);
     assert(ao_pixel_offset(NAN,2161)==0&&ao_pixel_offset(1,2161)==0);
+    // Native row-major perspective/view and analytic top-face semantics.
+    {
+        const float model[12]={1,0,0,-8,0,1,0,2.1f,0,0,1,-4.5f};
+        const float bounds[4]={-8,8,-4.5f,4.5f};
+        const float proj[16]={2,0,0,0,0,2,0,0,0,0,-1.02f,-2.02f,0,0,-1,0};
+        const float view[16]={1,0,0,0,0,0,-1,0,0,1,0,-3,0,0,0,1};
+        AoFogRays rays;
+        assert(ao_fog_top_model(model,16,9)&&!ao_fog_top_model(model,20,9));
+        assert(ao_fog_rays(view,proj,&rays)&&fabsf(rays.eye[1]-3)<1e-6f);
+        assert(ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
+        // Intersection inside the native 1m near plane is still excluded.
+        rays.eye[1]=2.2f;assert(ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
+        rays.eye[1]=2.1f;assert(ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
+        rays.eye[1]=1.8f;assert(ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
+        rays.eye[0]=9;assert(!ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
+        rays.eye[1]=3;assert(!ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
+        rays.eye[0]=0;rays.forward[1]=1;assert(!ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
+    }
     assert(ao_fog_bits(0xff)==0x50);
     assert(ao_fog_stencil_pass(0x10)&&ao_fog_stencil_pass(0xb0));
     assert(!ao_fog_stencil_pass(0x50)&&!ao_fog_stencil_pass(0x40)&&!ao_fog_stencil_pass(0));

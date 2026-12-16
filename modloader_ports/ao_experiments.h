@@ -19,7 +19,7 @@ static _Thread_local struct {
 } ao_experiment;
 static GLenum (APIENTRY *ao_check_framebuffer)(GLenum);
 
-enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_FOG=4, AO_SEEN_FOG_STENCIL=8, AO_SEEN_FOG_CLAMP=16, AO_SEEN_PIXEL_BLUR=32, AO_SEEN_PIXEL_COMPOSITE=64, AO_SEEN_WIDE_NORMAL=128 };
+enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_FOG=4, AO_SEEN_FOG_STENCIL=8, AO_SEEN_FOG_CLAMP=16, AO_SEEN_PIXEL_BLUR=32, AO_SEEN_PIXEL_COMPOSITE=64, AO_SEEN_WIDE_NORMAL=128, AO_SEEN_ANALYTIC_FOG=256 };
 static bool ao_exp_report(unsigned bit){
     bool report=ao_capture.id||(ao_experiment.reported&bit)!=bit;
     ao_experiment.reported|=bit;
@@ -232,9 +232,10 @@ static void ao_experiment_end(void){
     if(ao_experiment.mode&AO_FOG_DEPTH_CLAMP)expected|=AO_SEEN_FOG_CLAMP;
     if(ao_experiment.mode&AO_PIXEL_PASSES){expected|=AO_SEEN_PIXEL_BLUR;if(!(ao_experiment.mode&AO_BYPASS_SSAO))expected|=AO_SEEN_PIXEL_COMPOSITE;}
     if(ao_experiment.mode&AO_WIDE_NORMAL)expected|=AO_SEEN_WIDE_NORMAL;
+    if(ao_experiment.mode&AO_FOG_ANALYTIC)expected|=AO_SEEN_ANALYTIC_FOG;
     unsigned missing=expected&~ao_experiment.seen;
     if(missing&&ao_exp_report(missing))
-        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 fog=4 fog-stencil=8 fog-clamp=16 pixel-blur=32 pixel-composite=64 wide-normal=128)",missing);
+        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 fog=4 fog-stencil=8 fog-clamp=16 pixel-blur=32 pixel-composite=64 wide-normal=128 analytic-fog=256)",missing);
     ao_experiment.active=false;
 }
 #endif

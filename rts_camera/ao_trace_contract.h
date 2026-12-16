@@ -52,7 +52,7 @@ static inline bool ao_path_is(const char *path,const char *name){
     while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
     return !*base&&!*name;
 }
-enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8, AO_FOG_DEPTH_CLAMP=16, AO_SMALL_NEAR=32, AO_PIXEL_PASSES=64, AO_WIDE_NORMAL=128 };
+enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8, AO_FOG_DEPTH_CLAMP=16, AO_SMALL_NEAR=32, AO_PIXEL_PASSES=64, AO_WIDE_NORMAL=128, AO_FOG_ANALYTIC=256 };
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
     int fb,unsigned input,unsigned output){
     return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
@@ -80,6 +80,49 @@ static inline bool ao_stencil_writer(unsigned mask,unsigned sfail,unsigned dfail
 // Track relevant bits separately from the consumer's pass/fail predicate.
 static inline unsigned ao_fog_bits(unsigned stencil){return stencil&0x50u;}
 static inline bool ao_fog_stencil_pass(unsigned stencil){return ao_fog_bits(stencil)==0x10u;}
+// The native top-face exclusion draw is a depth-independent map rectangle.
+// Camera view/projection are row-major in the native GLSL uniforms.
+typedef struct {
+    float eye[3],right[3],up[3],forward[3],far_depth;
+} AoFogRays;
+static inline bool ao_fog_rays(const float v[16],const float p[16],AoFogRays *out){
+    for(int i=0;i<16;i++)if(!isfinite(v[i])||!isfinite(p[i]))return false;
+    if(p[0]<=0||p[5]<=0||fabsf(p[14]+1)>1e-5f||fabsf(p[15])>1e-5f||
+       p[10]>=-1||p[11]>=0)return false;
+    out->far_depth=p[11]/(p[10]+1);
+    if(!isfinite(out->far_depth)||out->far_depth<=0)return false;
+    for(int k=0;k<3;k++){
+        out->eye[k]=-(v[k]*v[3]+v[4+k]*v[7]+v[8+k]*v[11]);
+        out->right[k]=v[k]/p[0];
+        out->up[k]=v[4+k]/p[5];
+        out->forward[k]=-v[8+k]+p[2]*out->right[k]+p[6]*out->up[k];
+    }
+    return true;
+}
+static inline bool ao_fog_footprint(const float bounds[4],float x,float z){
+    return x>=bounds[0]&&x<=bounds[1]&&z>=bounds[2]&&z<=bounds[3];
+}
+// CPU reference for the replacement fragment shader. No near-plane
+// cutoff: a top-face hit between the eye and the near plane still counts.
+// If the eye is already inside the map column below the top, no top entry
+// is needed. Native side-face depth tests remain responsible for exits.
+static inline bool ao_fog_ray_excluded(const AoFogRays *r,const float bounds[4],
+    float top,float bottom,float nx,float ny){
+    if(r->eye[1]<=top)
+        return r->eye[1]>=bottom&&ao_fog_footprint(bounds,r->eye[0],r->eye[2]);
+    float ray[3];
+    for(int k=0;k<3;k++)ray[k]=r->forward[k]+nx*r->right[k]+ny*r->up[k];
+    if(ray[1]>=0)return false;
+    float depth=(top-r->eye[1])/ray[1];
+    return depth<=r->far_depth&&ao_fog_footprint(bounds,r->eye[0]+depth*ray[0],r->eye[2]+depth*ray[2]);
+}
+static inline bool ao_fog_top_model(const float model[12],int w,int h){
+    if(w<=0||h<=0)return false;
+    for(int i=0;i<12;i++)if(!isfinite(model[i]))return false;
+    for(int i=0;i<3;i++)for(int j=0;j<3;j++)
+        if(fabsf(model[4*i+j]-(i==j?1.f:0.f))>1e-5f)return false;
+    return fabsf(model[3]+w*.5f)<.001f&&fabsf(model[11]+h*.5f)<.001f;
+}
 // Same-size targets use one-to-one fragment/texel addressing. The
 // native bilateral offsets are in normalized texture coordinates.
 static inline int ao_pixel_offset(float offset,int extent){
