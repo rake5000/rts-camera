@@ -53,13 +53,16 @@ static inline bool ao_path_is(const char *path,const char *name){
     return !*base&&!*name;
 }
 enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_PIXEL_BLUR=32, AO_PIXEL_COMPOSITE=64, AO_FOG_ANALYTIC=256 };
+// Scene color may be the default framebuffer (MSAA) or a native
+// offscreen framebuffer (FXAA/None). The caller, shader and exact AO
+// texture chain identify the consumer independently of its destination.
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
-    int fb,unsigned input,unsigned output){
+    unsigned input,unsigned output){
     return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
-        fb==0&&input!=0&&input==output;
+        input!=0&&input==output;
 }
-static inline bool ao115_height_fog_matches(uintptr_t caller,const char *path,int fb){
-    return caller==0x1c4f36u&&fb==0&&
+static inline bool ao115_height_fog_matches(uintptr_t caller,const char *path){
+    return caller==0x1c4f36u&&
         (ao_path_is(path,"height_fog.frag")||ao_path_is(path,"height_fog_new.frag"));
 }
 // Three perspective stencil producer submissions verified on 115.

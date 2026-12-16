@@ -189,14 +189,14 @@ static int ao_experiment_draw(DK2ML_Regs *r){
             if(ao_experiment.mode&AO_PIXEL_BLUR){ao_experiment.quality_pass=AO_QUALITY_BLUR;ao_experiment.quality_program=program;}
         }
     }
-    if((ao_experiment.mode&AO_PIXEL_COMPOSITE)&&ao_experiment.ao_result&&fb==0&&
+    if((ao_experiment.mode&AO_PIXEL_COMPOSITE)&&ao_experiment.ao_result&&
         ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
-        ao115_composite_matches(caller,frag,fb,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
+        ao115_composite_matches(caller,frag,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
         ao_experiment.quality_pass=AO_QUALITY_COMPOSITE;ao_experiment.quality_program=program;
     }
     if((ao_experiment.mode&AO_BYPASS_SSAO)&&ao_experiment.ao_result&&
-        fb==0&&ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
-        ao115_composite_matches(caller,frag,fb,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
+        ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
+        ao115_composite_matches(caller,frag,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
         ao_experiment.seen|=AO_SEEN_COMPOSITE;
         if(ao_exp_report(AO_SEEN_COMPOSITE))
             api->Log("TOC AO experiment bypassed verified SSAO composite program=%u texture=%u",program,ao_experiment.ao_result);

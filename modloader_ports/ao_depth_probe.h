@@ -260,14 +260,14 @@ static unsigned ao_probe_draw(DK2ML_Regs *r){
             ao_probe_read(&ao_probe.stage,ao_probe.result,false,label);ao_probe_summary(&ao_probe.stage,label);
             ao_probe.result=output;ao_probe.blurs++;
         }
-    }else if(!ao_probe.composite_seen&&ao_probe.ao_seen&&caller==0x1c4f36u&&fb==0&&
+    }else if(!ao_probe.composite_seen&&ao_probe.ao_seen&&caller==0x1c4f36u&&
         ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
-        ao115_composite_matches(caller,frag,fb,ao_exp_input(p,"inTex0"),ao_probe.result)){
+        ao115_composite_matches(caller,frag,ao_exp_input(p,"inTex0"),ao_probe.result)){
         ao_probe.composite_seen=true;
         const char *label="ssao-before-composite";
         ao_probe_read(&ao_probe.stage,ao_probe.result,false,label);ao_probe_summary(&ao_probe.stage,label);
         return AO_COLOR_COMPOSITE;
-    }else if(!ao_probe.fog_seen&&ao115_height_fog_matches(caller,frag,fb)){
+    }else if(!ao_probe.fog_seen&&ao115_height_fog_matches(caller,frag)){
         ao_probe.fog_seen=true;
         GLuint input=ao_exp_input(p,"inTex1");
         api->Log("TOC AO PROBE %ld fog depth input=%u matches-producer=%d",ao_capture.id,input,input&&input==ao_probe.linear);

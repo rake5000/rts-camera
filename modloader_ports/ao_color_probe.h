@@ -1,24 +1,33 @@
 #ifndef DK2_TOC_AO_COLOR_PROBE_H
 #define DK2_TOC_AO_COLOR_PROBE_H
-// Only the two attributed default-framebuffer draws request these reads.
-// Read the actual draw buffer and restore all pack/read-buffer state.
-// Default framebuffer multisampling is handled by the driver; if the read
-// framebuffer differs, report unavailable instead of rebinding it.
+// Manual captures read the attributed scene draw attachment, whether
+// default or offscreen. Temporarily bind only GL_READ_FRAMEBUFFER when
+// needed; restore the target's read-buffer selector, original read FBO
+// and pack state. No draw framebuffer change or resolve.
 static _Thread_local struct {
     unsigned pass;
-    GLint width,height,buffer;
+    GLint width,height,buffer,framebuffer;
     bool stencil_valid;
     float before[AO_PROBE_COLS][AO_PROBE_MAX_H][3];
     float after[AO_PROBE_MAX_H][3];
     unsigned stencil[AO_PROBE_COLS][AO_PROBE_MAX_H];
 } ao_color;
-typedef struct {GLint prior[8],pbo,read_buffer;} AoColorPack;
+typedef struct {GLint prior[8],pbo,read_buffer,read_fb,draw_fb;} AoColorPack;
+static void (APIENTRY *ao_color_bind_fb)(GLenum,GLuint);
 static const GLenum ao_color_pack_names[]={GL_PACK_ALIGNMENT,GL_PACK_ROW_LENGTH,GL_PACK_SKIP_ROWS,GL_PACK_SKIP_PIXELS,
     GL_PACK_SWAP_BYTES,GL_PACK_LSB_FIRST,0x806c,0x806b};
 static bool ao_color_pack_begin(AoColorPack *p,GLint buffer){
-    GLint read_fb=0,draw_fb=0;
-    glGetIntegerv(0x8caa,&read_fb);glGetIntegerv(0x8ca6,&draw_fb);
-    if(read_fb||draw_fb||(buffer!=GL_BACK&&buffer!=GL_FRONT&&buffer!=GL_BACK_LEFT&&buffer!=GL_FRONT_LEFT))return false;
+    glGetIntegerv(0x8caa,&p->read_fb);glGetIntegerv(0x8ca6,&p->draw_fb);
+    if(p->draw_fb){
+        GLint samples=0;glGetIntegerv(0x80a9,&samples); // GL_SAMPLES
+        // glReadPixels cannot read a multisampled non-default FBO directly.
+        if(samples>1||buffer<0x8ce0||buffer>=0x8d00)return false;
+    }else if(buffer!=GL_BACK&&buffer!=GL_FRONT&&buffer!=GL_BACK_LEFT&&buffer!=GL_FRONT_LEFT)return false;
+    if(p->read_fb!=p->draw_fb){
+        ao_color_bind_fb=(void*)wglGetProcAddress("glBindFramebuffer");
+        if(!ao_valid_proc((uintptr_t)ao_color_bind_fb))return false;
+        ao_color_bind_fb(0x8ca8,(GLuint)p->draw_fb); // GL_READ_FRAMEBUFFER
+    }
     glGetIntegerv(GL_READ_BUFFER,&p->read_buffer);glReadBuffer((GLenum)buffer);
     glGetIntegerv(0x88ed,&p->pbo);
     if(p->pbo)ao_probe_bind_buffer(0x88eb,0);
@@ -31,6 +40,7 @@ static void ao_color_pack_end(const AoColorPack *p){
     for(unsigned i=0;i<8;i++)glPixelStorei(ao_color_pack_names[i],p->prior[i]);
     if(p->pbo)ao_probe_bind_buffer(0x88eb,(GLuint)p->pbo);
     glReadBuffer((GLenum)p->read_buffer);
+    if(p->read_fb!=p->draw_fb)ao_color_bind_fb(0x8ca8,(GLuint)p->read_fb);
 }
 static bool ao_color_read(float values[][3],int x,int height){
     for(int y=0;y<height;y++)for(int k=0;k<3;k++)values[y][k]=NAN;
@@ -45,9 +55,9 @@ static bool ao_color_before(unsigned pass){
     if(vp[0]||vp[1]||vp[2]<=0||vp[3]<=0||vp[3]>AO_PROBE_MAX_H)return false;
     AoColorPack pack;
     if(!ao_color_pack_begin(&pack,buffer)){
-        api->Log("TOC AO COLOR %ld pass=%u unavailable: default read/draw buffer mismatch",ao_capture.id,pass);return false;
+        api->Log("TOC AO COLOR %ld pass=%u unavailable: scene read attachment",ao_capture.id,pass);return false;
     }
-    ao_color.width=vp[2];ao_color.height=vp[3];ao_color.buffer=buffer;
+    ao_color.width=vp[2];ao_color.height=vp[3];ao_color.buffer=buffer;ao_color.framebuffer=pack.draw_fb;
     glGetIntegerv(GL_STENCIL_BITS,&bits);
     ao_color.stencil_valid=pass==AO_COLOR_FOG&&bits>0&&bits<=8;
     bool ok=true;
@@ -62,8 +72,8 @@ static bool ao_color_before(unsigned pass){
     }
     ao_color_pack_end(&pack);
     if(ok)ao_color.pass=pass;
-    api->Log("TOC AO COLOR %ld pass=%u before valid=%d stencil-valid=%d stencil-bits=%d size=%dx%d buffer=0x%x",
-        ao_capture.id,pass,ok,ao_color.stencil_valid,bits,vp[2],vp[3],(unsigned)buffer);
+    api->Log("TOC AO COLOR %ld pass=%u before valid=%d stencil-valid=%d stencil-bits=%d size=%dx%d fb=%d buffer=0x%x",
+        ao_capture.id,pass,ok,ao_color.stencil_valid,bits,vp[2],vp[3],pack.draw_fb,(unsigned)buffer);
     return ok;
 }
 static float ao_color_luma(const float rgb[3]){
@@ -72,6 +82,8 @@ static float ao_color_luma(const float rgb[3]){
 static void ao_color_after(unsigned pass){
     if(ao_color.pass!=pass)return;
     ao_color.pass=0;
+    GLint fb=0;glGetIntegerv(0x8ca6,&fb);
+    if(fb!=ao_color.framebuffer){api->Log("TOC AO COLOR %ld pass=%u after framebuffer changed",ao_capture.id,pass);return;}
     AoColorPack pack;
     if(!ao_color_pack_begin(&pack,ao_color.buffer)){
         api->Log("TOC AO COLOR %ld pass=%u after unavailable",ao_capture.id,pass);return;

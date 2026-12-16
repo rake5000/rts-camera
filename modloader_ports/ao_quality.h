@@ -158,9 +158,10 @@ static bool ao_quality_replace(void){
     if(cull)glEnable(GL_CULL_FACE);
     if(blur)ao_experiment.blur_replacements++;else ao_experiment.composite_replacements++;
     unsigned bit=blur?AO_SEEN_PIXEL_BLUR:AO_SEEN_PIXEL_COMPOSITE;
+    GLint fb=0;glGetIntegerv(0x8ca6,&fb);
     ao_experiment.seen|=bit;
-    if(ao_exp_report(bit))api->Log("TOC AO pixel %s applied native=%u units=%d/%d size=%dx%d offsets=(%d,%d),(%d,%d)",
-        blur?"blur":"composite",native,au,du,vp[2],vp[3],offsets[2],offsets[3],offsets[4],offsets[5]);
+    if(ao_exp_report(bit))api->Log("TOC AO pixel %s applied native=%u units=%d/%d size=%dx%d fb=%d offsets=(%d,%d),(%d,%d)",
+        blur?"blur":"composite",native,au,du,vp[2],vp[3],fb,offsets[2],offsets[3],offsets[4],offsets[5]);
     return true;
 }
 #endif
