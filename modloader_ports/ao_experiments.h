@@ -15,11 +15,10 @@ static _Thread_local struct {
     LONG mode,revision;
     unsigned reported,seen;
     GLuint depth,ao_result;
-    bool coverage_pass;
 } ao_experiment;
 static GLenum (APIENTRY *ao_check_framebuffer)(GLenum);
 
-enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_FOG=4, AO_SEEN_FOG_STENCIL=8 };
+enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_FOG=4, AO_SEEN_FOG_STENCIL=8, AO_SEEN_FOG_CLAMP=16 };
 static bool ao_exp_report(unsigned bit){
     bool report=ao_capture.id||(ao_experiment.reported&bit)!=bit;
     ao_experiment.reported|=bit;
@@ -44,7 +43,7 @@ static bool ao_experiment_begin(HGLRC context,uintptr_t renderer,LONG mode){
     }
     ao_experiment.context=context;ao_experiment.renderer=renderer;
     ao_experiment.revision=revision;ao_experiment.mode=mode;ao_experiment.seen=0;
-    ao_experiment.depth=ao_experiment.ao_result=0;ao_experiment.coverage_pass=false;
+    ao_experiment.depth=ao_experiment.ao_result=0;
     ao_experiment.active=true;
     return true;
 }
@@ -145,7 +144,6 @@ static void ao_exp_precision(GLuint texture){
             texture,width,height,(unsigned)format,want,ao_precision.texture==texture,status);
 }
 static int ao_experiment_draw(DK2ML_Regs *r){
-    ao_experiment.coverage_pass=false;
     if(!r->stack||!wglGetCurrentContext())return DK2ML_CALL_ORIGINAL;
     uintptr_t caller=fog_rva(r->stack[0]);
     if(caller!=0x1c20bcu&&caller!=0x1c4f36u)return DK2ML_CALL_ORIGINAL;
@@ -162,7 +160,7 @@ static int ao_experiment_draw(DK2ML_Regs *r){
                 ao_experiment.depth=output;
                 ao_exp_precision(output);
             }
-        }else if((ao_experiment.mode&(AO_BYPASS_SSAO|AO_RASTER_NORMALIZE|AO_REPLACE_QUAD))&&ao_experiment.depth&&
+        }else if((ao_experiment.mode&AO_BYPASS_SSAO)&&ao_experiment.depth&&
             fog_get_uniform_location(program,"depthRange")>=0&&
             fog_get_uniform_location(program,"samples[0]")>=0&&
             fog_get_uniform_location(program,"strength")>=0&&
@@ -171,16 +169,13 @@ static int ao_experiment_draw(DK2ML_Regs *r){
             if(output&&output!=ao_experiment.depth)ao_experiment.ao_result=output;
         }
     }
-    if((ao_experiment.mode&(AO_BYPASS_SSAO|AO_RASTER_NORMALIZE|AO_REPLACE_QUAD))&&ao_experiment.ao_result&&
+    if((ao_experiment.mode&AO_BYPASS_SSAO)&&ao_experiment.ao_result&&
         caller==0x1c4f36u&&fb>0&&ao_path_is(frag,"ssao_blur.frag")&&
-        ao115_coverage_pass(caller,frag,fb,ao_exp_input(program,"inTex0"),ao_experiment.ao_result,
-            ao_exp_input(program,"inTex1"),ao_experiment.depth)){
+        ao_exp_input(program,"inTex0")==ao_experiment.ao_result&&
+        ao_exp_input(program,"inTex1")==ao_experiment.depth){
         GLuint output=ao_exp_output(fb);
-        if(output&&output!=ao_experiment.depth&&output!=ao_experiment.ao_result){ao_experiment.ao_result=output;ao_experiment.coverage_pass=true;}
+        if(output&&output!=ao_experiment.depth&&output!=ao_experiment.ao_result)ao_experiment.ao_result=output;
     }
-    if((ao_experiment.mode&(AO_RASTER_NORMALIZE|AO_REPLACE_QUAD))&&ao_experiment.ao_result&&fb==0&&
-        ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
-        ao115_composite_matches(caller,frag,fb,ao_exp_input(program,"inTex0"),ao_experiment.ao_result))ao_experiment.coverage_pass=true;
     if((ao_experiment.mode&AO_BYPASS_SSAO)&&ao_experiment.ao_result&&
         fb==0&&ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
         ao115_composite_matches(caller,frag,fb,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
@@ -216,9 +211,10 @@ static void ao_experiment_end(void){
     if(ao_experiment.mode&AO_BYPASS_SSAO)expected|=AO_SEEN_COMPOSITE;
     if(ao_experiment.mode&AO_BYPASS_HEIGHT_FOG)expected|=AO_SEEN_FOG;
     if((ao_experiment.mode&AO_BYPASS_FOG_STENCIL)&&!(ao_experiment.mode&AO_BYPASS_HEIGHT_FOG))expected|=AO_SEEN_FOG_STENCIL;
+    if(ao_experiment.mode&AO_FOG_DEPTH_CLAMP)expected|=AO_SEEN_FOG_CLAMP;
     unsigned missing=expected&~ao_experiment.seen;
     if(missing&&ao_exp_report(missing))
-        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 fog=4 fog-stencil=8)",missing);
+        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 fog=4 fog-stencil=8 fog-clamp=16)",missing);
     ao_experiment.active=false;
 }
 #endif
