@@ -36,7 +36,7 @@ static void (APIENTRY *ao_get_indexed)(GLenum,GLuint,GLint*);
 static void (APIENTRY *ao_get_indexed64)(GLenum,GLuint,int64_t*);
 static void (APIENTRY *ao_get_buffer_bytes)(GLuint,intptr_t,intptr_t,void*);
 static bool ao_valid_proc(uintptr_t p){return p>3&&p!=(uintptr_t)-1;}
-static bool ao_gl_ready(void){
+static bool ao_gl_ready(bool diagnostic){
     if(!fog_coverage_proc())return false;
     ao_get_program=(void*)wglGetProcAddress("glGetProgramiv");
     ao_get_active=(void*)wglGetProcAddress("glGetActiveUniform");
@@ -51,7 +51,7 @@ static bool ao_gl_ready(void){
     ao_get_indexed=(void*)wglGetProcAddress("glGetIntegeri_v");
     ao_get_indexed64=(void*)wglGetProcAddress("glGetInteger64i_v");
     ao_get_buffer_bytes=(void*)wglGetProcAddress("glGetNamedBufferSubData");
-    return ao_valid_proc((uintptr_t)ao_get_program)&&ao_valid_proc((uintptr_t)ao_get_active)&&
+    return ao_valid_proc((uintptr_t)ao_get_program)&&(!diagnostic||ao_valid_proc((uintptr_t)ao_get_active))&&
         ao_valid_proc((uintptr_t)ao_get_int)&&ao_valid_proc((uintptr_t)ao_active_texture)&&
         ao_valid_proc((uintptr_t)ao_get_attachment);
 }
@@ -104,7 +104,7 @@ static void ao_shader115_post(DK2ML_Regs *r,void *u){
     uintptr_t manager=(uintptr_t)r->scratch[0],table=0,obj=0;
     uint32_t count=0,handle=(uint32_t)r->rax;GLuint program=0;
     if(!manager||!read_at(manager+0x20040,&table,sizeof table)||!table||
-       !read_at(manager+0x20048,&count,sizeof count)||count>AO_SHADER_CAP||handle>=count||
+       !read_at(manager+0x20048,&count,sizeof count)||handle>=AO_SHADER_CAP||handle>=count||
        !read_at(table+(uintptr_t)handle*sizeof obj,&obj,sizeof obj)||!obj||
        !read_at(obj,&program,sizeof program)||!program)return;
     if(ao_request_manager_115!=manager){
@@ -118,8 +118,11 @@ static void ao_snapshot_programs(void){
     memset(ao_capture.programs,0,sizeof ao_capture.programs);
     if(!read_at(ao_shader_manager_global,&manager,sizeof manager)||!manager||
        !read_at(manager+0x20040,&table,sizeof table)||!table||
-       !read_at(manager+0x20048,&count,sizeof count)||count>AO_SHADER_CAP||
-       !read_at(table,objects,count*sizeof objects[0]))return;
+       !read_at(manager+0x20048,&count,sizeof count))return;
+    // The fixed arrays still have a real memory bound, but a larger shader
+    // registry must not invalidate every tracked shader below that bound.
+    if(count>AO_SHADER_CAP)count=AO_SHADER_CAP;
+    if(!read_at(table,objects,count*sizeof objects[0]))return;
     for(uint32_t i=0;i<count;i++)if(objects[i])
         read_at(objects[i],&ao_capture.programs[i],sizeof ao_capture.programs[i]);
     ao_capture.shader_count=count;
@@ -296,7 +299,7 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     if(!pending||!mission)return DK2ML_CALL_ORIGINAL;
     LONG id=InterlockedExchange(&ao_pending,0);
     if(!id)return DK2ML_CALL_ORIGINAL;
-    if(!ao_gl_ready()){api->Log("TOC AO %ld GL diagnostic bindings unavailable",id);return DK2ML_CALL_ORIGINAL;}
+    if(!ao_gl_ready(true)){api->Log("TOC AO %ld GL diagnostic bindings unavailable",id);return DK2ML_CALL_ORIGINAL;}
     ao_capture.id=id;ao_capture.renderer=renderer;ao_capture.mission=mission;
     ao_capture.count=ao_capture.draws=ao_capture.overflow=ao_capture.targets=ao_capture.candidates=0;
     ao_capture.stage115=AO115_BEFORE_DEPTH;

@@ -58,8 +58,12 @@ static bool aq_draw_bindings(void){
 }
 static bool aq_bindings(void){
     if(!aq_draw_bindings())return false;
-    AQ_LOAD(aq_uniform1i,"glUniform1i");AQ_LOAD(aq_uniform1fv,"glUniform1fv");AQ_LOAD(aq_uniform2iv,"glUniform2iv");
+    AQ_LOAD(aq_uniform1i,"glUniform1i");
     AQ_LOAD(aq_texture_level,"glGetTextureLevelParameteriv");
+    // Only the blur uses array uniforms. Missing blur-only bindings do
+    // not prevent the independently usable final composite.
+    aq_uniform1fv=(void*)wglGetProcAddress("glUniform1fv");
+    aq_uniform2iv=(void*)wglGetProcAddress("glUniform2iv");
     return true;
 }
 #undef AQ_LOAD
@@ -80,7 +84,7 @@ static GLuint aq_program(const char *fragment){
     if(v)aq_delete_shader(v);if(f)aq_delete_shader(f);
     return p;
 }
-static bool aq_ready(void){
+static bool aq_ready(bool blur){
     HGLRC ctx=wglGetCurrentContext();if(!ctx)return false;
     if(ctx!=ao_quality.context){
         // GL resources are owned by their original context.
@@ -89,11 +93,13 @@ static bool aq_ready(void){
     if(!ao_quality.attempted){
         ao_quality.attempted=true;
         if(!aq_bindings()){api->Log("TOC AO pixel-pass GL bindings unavailable");return false;}
-        ao_quality.blur=aq_program(aq_blur);ao_quality.composite=aq_program(aq_composite);
-        if(ao_quality.blur&&ao_quality.composite)aq_gen_vao(1,&ao_quality.vao);
+        if(ao_valid_proc((uintptr_t)aq_uniform1fv)&&ao_valid_proc((uintptr_t)aq_uniform2iv))
+            ao_quality.blur=aq_program(aq_blur);
+        ao_quality.composite=aq_program(aq_composite);
+        if(ao_quality.blur||ao_quality.composite)aq_gen_vao(1,&ao_quality.vao);
         api->Log("TOC AO pixel-pass programs blur=%u composite=%u vao=%u",ao_quality.blur,ao_quality.composite,ao_quality.vao);
     }
-    return ao_quality.vao&&ao_quality.blur&&ao_quality.composite;
+    return ao_quality.vao&&(blur?ao_quality.blur:ao_quality.composite);
 }
 static bool aq_input(GLuint p,const char *name,int w,int h,GLint *unit){
     GLint loc=fog_get_uniform_location(p,name),max=0,tw=0,th=0;
@@ -118,7 +124,7 @@ static bool ao_quality_replace(void){
         glGetIntegerv(GL_BLEND_SRC,&src);glGetIntegerv(GL_BLEND_DST,&dst);
         if(src!=GL_ZERO||dst!=GL_SRC_ALPHA)return false;
     }
-    if(!aq_ready())return false;
+    if(!aq_ready(blur))return false;
     GLint au=0,du=0;
     if(!aq_input(native,"inTex0",vp[2],vp[3],&au))return false;
     GLint offsets[10]={0};float weights[5]={0};
@@ -129,7 +135,7 @@ static bool ao_quality_replace(void){
             snprintf(name,sizeof name,"g_offsets[%d]",i);
             GLint loc=fog_get_uniform_location(native,name);if(loc<0)return false;
             fog_get_uniform_fv(native,loc,v);
-            if(!isfinite(v[0])||!isfinite(v[1])||fabsf(v[0]*vp[2])>32||fabsf(v[1]*vp[3])>32)return false;
+            if(!isfinite(v[0])||!isfinite(v[1]))return false;
             offsets[2*i]=ao_pixel_offset(v[0],vp[2]);offsets[2*i+1]=ao_pixel_offset(v[1],vp[3]);
             snprintf(name,sizeof name,"gaussian[%d]",i);
             loc=fog_get_uniform_location(native,name);if(loc<0)return false;

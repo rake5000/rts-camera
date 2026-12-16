@@ -18,6 +18,7 @@ static _Thread_local struct {
     unsigned quality_pass,blur_replacements,composite_replacements;
 } ao_experiment;
 static GLenum (APIENTRY *ao_check_framebuffer)(GLenum);
+static void (APIENTRY *ao_precision_bind_buffer)(GLenum,GLuint);
 
 enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_PIXEL_BLUR=32, AO_SEEN_PIXEL_COMPOSITE=64, AO_SEEN_ANALYTIC_FOG=256 };
 static bool ao_exp_report(unsigned bit){
@@ -30,11 +31,12 @@ static bool ao_experiment_begin(HGLRC context,uintptr_t renderer,LONG mode){
     bool refresh=ao_experiment.context!=context||ao_experiment.renderer!=renderer||
         ao_experiment.revision!=revision;
     if(refresh||!ao_get_program){
-        if(!ao_gl_ready()){
+        if(!ao_gl_ready(false)){
             if(refresh)api->Log("TOC AO experiment GL bindings unavailable");
             return false;
         }
         ao_check_framebuffer=(void*)wglGetProcAddress("glCheckFramebufferStatus");
+        ao_precision_bind_buffer=(void*)wglGetProcAddress("glBindBuffer");
         ao_snapshot_programs();
         ao_experiment.reported=0;
     }
@@ -62,9 +64,10 @@ static GLuint ao_exp_input(GLuint program,const char *name){
 }
 static GLuint ao_exp_output(GLint fb){
     if(fb<=0)return 0;
-    GLint buffer=0,type=0,object=0,level=-1;
+    GLint buffer=0,type=0,object=0,level=-1,max_attachments=0;
     glGetIntegerv(GL_DRAW_BUFFER,&buffer);
-    if(buffer<0x8ce0||buffer>=0x8cf0)return 0;
+    glGetIntegerv(0x8cdf,&max_attachments); // GL_MAX_COLOR_ATTACHMENTS
+    if(buffer<0x8ce0||buffer-0x8ce0>=max_attachments)return 0;
     ao_get_attachment(0x8ca9,(GLenum)buffer,0x8cd0,&type);
     if(type!=GL_TEXTURE)return 0;
     ao_get_attachment(0x8ca9,(GLenum)buffer,0x8cd1,&object);
@@ -107,12 +110,16 @@ static void ao_exp_precision(GLuint texture){
         bool full=!glIsEnabled(GL_SCISSOR_TEST)||(scissor[0]<=0&&scissor[1]<=0&&
             scissor[0]+scissor[2]>=width&&scissor[1]+scissor[3]>=height);
         if(immutable)status="immutable storage; allocation-path evidence required";
-        else if(pbo||!ao_valid_proc((uintptr_t)ao_check_framebuffer))status="allocation prerequisites unavailable";
+        else if(!ao_valid_proc((uintptr_t)ao_check_framebuffer)||
+            (pbo&&!ao_valid_proc((uintptr_t)ao_precision_bind_buffer)))status="allocation prerequisites unavailable";
         else if(width<=0||height<=0||viewport[0]||viewport[1]||viewport[2]!=width||viewport[3]!=height||
             !full||!color[0]||glIsEnabled(GL_BLEND)||glIsEnabled(GL_DEPTH_TEST)||
             (stencil_attachment&&glIsEnabled(GL_STENCIL_TEST)))
             status="not a full linear-depth redraw";
         else {
+            // NULL is a byte offset if a pixel-unpack buffer is bound.
+            // Temporarily unbind it instead of withholding the correction.
+            if(pbo)ao_precision_bind_buffer(0x88ec,0); // GL_PIXEL_UNPACK_BUFFER
             glTexImage2D(GL_TEXTURE_2D,0,(GLint)target,width,height,0,0x1903,
                 target==0x822e?GL_FLOAT:GL_UNSIGNED_SHORT,NULL); // GL_RED
             GLint actual=0;glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_INTERNAL_FORMAT,&actual);
@@ -138,6 +145,7 @@ static void ao_exp_precision(GLuint texture){
                     ao_precision.context=ao_experiment.context;ao_precision.texture=texture;
                 }
             }
+            if(pbo)ao_precision_bind_buffer(0x88ec,(GLuint)pbo);
         }
     }
     glBindTexture(GL_TEXTURE_2D,(GLuint)prior);
@@ -189,13 +197,11 @@ static int ao_experiment_draw(DK2ML_Regs *r){
             if(ao_experiment.mode&AO_PIXEL_BLUR){ao_experiment.quality_pass=AO_QUALITY_BLUR;ao_experiment.quality_program=program;}
         }
     }
-    if((ao_experiment.mode&AO_PIXEL_COMPOSITE)&&ao_experiment.ao_result&&
-        ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
+    if((ao_experiment.mode&AO_PIXEL_COMPOSITE)&&
         ao115_composite_matches(caller,frag,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
         ao_experiment.quality_pass=AO_QUALITY_COMPOSITE;ao_experiment.quality_program=program;
     }
-    if((ao_experiment.mode&AO_BYPASS_SSAO)&&ao_experiment.ao_result&&
-        ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
+    if((ao_experiment.mode&AO_BYPASS_SSAO)&&
         ao115_composite_matches(caller,frag,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
         ao_experiment.seen|=AO_SEEN_COMPOSITE;
         if(ao_exp_report(AO_SEEN_COMPOSITE))

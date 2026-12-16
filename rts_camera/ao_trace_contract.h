@@ -65,16 +65,12 @@ static inline bool ao115_height_fog_matches(uintptr_t caller,const char *path){
     return caller==0x1c4f36u&&
         (ao_path_is(path,"height_fog.frag")||ao_path_is(path,"height_fog_new.frag"));
 }
-// Three perspective stencil producer submissions verified on 115.
-// Match write mask exactly, not a broad intersection with the fog bits.
-static inline bool ao115_fog_writer(uintptr_t caller,const char *vert,const char *frag,
-    int fb,bool depth,unsigned func,unsigned ref,unsigned mask,
-    unsigned sfail,unsigned dfail,unsigned dpass){
-    if(fb!=0||!ao_path_is(vert,"unified.vert")||!ao_path_is(frag,"unified.frag")||
-       func!=0x207u||sfail!=0x1e00u||dpass!=0x1e01u)return false;
-    if(caller==0x1c20aeu&&depth&&dfail==0x1e00u)
-        return (ref==0x10u&&mask==0x10u)||(ref==0u&&mask==0x40u);
-    return caller==0x1c1ce2u&&!depth&&ref==0x40u&&mask==0x40u&&dfail==0x1e01u;
+// Effective stencil operation of the verified depth-disabled top face.
+// GL_ALWAYS means stencil fail never executes; disabled depth testing
+// means depth fail never executes. Reference bits outside the write mask
+// have no effect. No framebuffer ID is needed.
+static inline bool ao115_fog_top_state(unsigned func,unsigned ref,unsigned mask,unsigned dpass){
+    return func==0x207u&&mask==0x40u&&(ref&mask)==0x40u&&dpass==0x1e01u;
 }
 // Fog consumer uses GL_EQUAL with ref 0x10 and mask 0x50.
 // Retained for the final fog-consumer diagnostic.
@@ -126,8 +122,14 @@ static inline bool ao_fog_top_model(const float model[12],int w,int h){
 // Same-size targets use one-to-one fragment/texel addressing. The
 // native bilateral offsets are in normalized texture coordinates.
 static inline int ao_pixel_offset(float offset,int extent){
-    if(!isfinite(offset)||extent<=0||fabsf(offset*extent)>32.f)return 0;
-    return (int)roundf(offset*extent);
+    if(!isfinite(offset)||extent<=0)return 0;
+    // Sampling clamps to the texture edge. Offsets beyond the extent
+    // are equivalent to +/-extent. Bound the integer arithmetic rather
+    // than rejecting arbitrary kernel widths above 32 pixels.
+    double bound=fmin((double)extent,1073741823.0);
+    // Keep the native float multiplication/rounding for ordinary offsets.
+    float pixels=offset*extent;
+    return (int)round(fmax(-bound,fmin(bound,(double)pixels)));
 }
 static inline bool ao_uniform_member(const char *name,const char *member){
     if(!name||!member)return false;

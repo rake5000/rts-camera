@@ -38,15 +38,17 @@ int main(void){
     assert(ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog.frag"));
     assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog_editor.frag"));
     assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/map_exterior.frag"));
-    assert(ao115_fog_writer(0x1c20ae,"unified.vert","unified.frag",0,true,0x207,0x10,0x10,0x1e00,0x1e00,0x1e01));
-    assert(ao115_fog_writer(0x1c20ae,"unified.vert","unified.frag",0,true,0x207,0,0x40,0x1e00,0x1e00,0x1e01));
-    assert(ao115_fog_writer(0x1c1ce2,"unified.vert","unified.frag",0,false,0x207,0x40,0x40,0x1e00,0x1e01,0x1e01));
-    assert(!ao115_fog_writer(0x1c20ae,"unified.vert","unified.frag",0,true,0x207,0x10,0xffff,0x1e00,0x1e00,0x1e01));
-    assert(!ao115_fog_writer(0x1c1ce2,"unified.vert","unified.frag",0,true,0x207,0x40,0x40,0x1e00,0x1e01,0x1e01));
-    assert(!ao115_fog_writer(0x1c20ae,"unified.vert","gossao.frag",0,true,0x207,0x10,0x10,0x1e00,0x1e00,0x1e01));
+    assert(ao115_fog_top_state(0x207,0x40,0x40,0x1e01));
+    assert(ao115_fog_top_state(0x207,0xf0,0x40,0x1e01)); // irrelevant reference bits
+    assert(!ao115_fog_top_state(0x202,0x40,0x40,0x1e01));
+    assert(!ao115_fog_top_state(0x207,0x40,0xff,0x1e01));
+    assert(!ao115_fog_top_state(0x207,0,0x40,0x1e01));
+    assert(!ao115_fog_top_state(0x207,0x40,0x40,0x1e00));
     assert(ao_pixel_offset(1.f/3840,3840)==1);
     assert(ao_pixel_offset(-2.f/2161,2161)==-2);
-    assert(ao_pixel_offset(NAN,2161)==0&&ao_pixel_offset(1,2161)==0);
+    assert(ao_pixel_offset(NAN,2161)==0);
+    assert(ao_pixel_offset(64.f/3840,3840)==64);
+    assert(ao_pixel_offset(1,2161)==2161&&ao_pixel_offset(-2,2161)==-2161);
     // Native row-major perspective/view and analytic top-face semantics.
     {
         const float model[12]={1,0,0,-8,0,1,0,2.1f,0,0,1,-4.5f};

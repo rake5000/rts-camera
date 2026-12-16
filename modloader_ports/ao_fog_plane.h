@@ -58,14 +58,13 @@ static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
        glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST))return false;
     // The verified top face is a depth-independent replacement of bit 40
     // on both faces. This is intentionally not a broad shader or GL hook.
-    GLint front[6],back[6],p=0,bits=0;
+    GLint front[4],back[4],p=0,bits=0;
     glGetIntegerv(GL_STENCIL_FUNC,&front[0]);glGetIntegerv(GL_STENCIL_REF,&front[1]);
-    glGetIntegerv(GL_STENCIL_WRITEMASK,&front[2]);glGetIntegerv(GL_STENCIL_FAIL,&front[3]);
-    glGetIntegerv(GL_STENCIL_PASS_DEPTH_FAIL,&front[4]);glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS,&front[5]);
+    glGetIntegerv(GL_STENCIL_WRITEMASK,&front[2]);glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS,&front[3]);
     glGetIntegerv(0x8800,&back[0]);glGetIntegerv(0x8ca3,&back[1]);glGetIntegerv(0x8ca5,&back[2]);
-    glGetIntegerv(0x8801,&back[3]);glGetIntegerv(0x8802,&back[4]);glGetIntegerv(0x8803,&back[5]);
-    if(memcmp(front,back,sizeof front)||!ao115_fog_writer(0x1c1ce2u,"unified.vert","unified.frag",0,false,
-        (unsigned)front[0],(unsigned)front[1],(unsigned)front[2],(unsigned)front[3],(unsigned)front[4],(unsigned)front[5]))return false;
+    glGetIntegerv(0x8803,&back[3]);
+    if(!ao115_fog_top_state((unsigned)front[0],(unsigned)front[1],(unsigned)front[2],(unsigned)front[3])||
+       !ao115_fog_top_state((unsigned)back[0],(unsigned)back[1],(unsigned)back[2],(unsigned)back[3]))return false;
     glGetIntegerv(GL_STENCIL_BITS,&bits);if(bits<7)return false;
     glGetIntegerv(0x8b8d,&p);if(p<=0)return false;
     int h=ao_shader_handle((GLuint)p);

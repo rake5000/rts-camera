@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_115?v115:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.53-dev", "Rake5000", "", 115);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.54-dev", "Rake5000", "", 115);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -830,9 +830,10 @@ static bool install_upright_icons(void) {
     ring.value=&fixed_ring_size;
     ring.onChange=ring_size_changed;
     if(api->AddOption(&ring)!=DK2ML_OK)return false;
-    // The action-icon caller belongs to this audited function. Its separate
-    // hook was needed only for development tracing; retain the identity gate.
-    if ((uintptr_t)api->ResolveSymbol("RenderPaths_BatchActionWaypoints") !=
+    // Older builds use an action-glyph return RVA inside this function.
+    // 115 does not yet use that caller; do not make an unused symbol a
+    // prerequisite for the working go-code, ring and camera features.
+    if (!camera_115 && (uintptr_t)api->ResolveSymbol("RenderPaths_BatchActionWaypoints") !=
         image+native_rva(0x16d9e0,0x178510,0x178640,0x16d130,0x181fa0)) {
         api->Log("Camera binding failed: RenderPaths_BatchActionWaypoints");return false;
     }
