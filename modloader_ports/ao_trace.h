@@ -4,13 +4,13 @@
 #include <stdlib.h>
 // Manual one-frame diagnostic plus opt-in 115 rendering experiments.
 // Native shader manager layout and draw contracts reused from GIBe.
-// Analytical fog top-face candidate defaults on for 115. Other overrides off.
+// Validated analytical fog top face and pixel-addressed SSAO passes default on for 115.
 enum { AO_SHADER_CAP=4096, AO_DRAW_CAP=256, AO_PATH_CAP=160 };
 static uintptr_t ao_shader_manager_global,ao_request_manager_115;
 static struct {char vertex[AO_PATH_CAP],fragment[AO_PATH_CAP];uint64_t flags;} ao_paths[AO_SHADER_CAP];
 static bool ao_ready;
 static volatile LONG ao_pending,ao_sequence,ao_experiment_revision;
-static volatile LONG ao_experiment_mode=AO_FOG_ANALYTIC;
+static volatile LONG ao_experiment_mode=AO_FOG_ANALYTIC|AO_PIXEL_BLUR|AO_PIXEL_COMPOSITE;
 static _Thread_local struct {
     LONG id;
     uintptr_t renderer,mission;
@@ -499,7 +499,7 @@ static void install_ao_trace_115(void){
         api->Log("TOC AO diagnostics unavailable on 115: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
-    api->Log("TOC AO diagnostic ready (115): F4 pixel blur, F5 bypass SSAO, F6 R32F, F8 capture, F9 pixel composite, F10 wider normals, F11 analytical fog (on); Ctrl+Shift modifiers; SSAO overrides off.");
+    api->Log("TOC AO diagnostic ready (115): F4 pixel blur (on), F5 bypass SSAO (off), F6 R32F (off), F8 capture, F9 pixel composite (on), F10 wider normals (off), F11 analytical fog (on); Ctrl+Shift modifiers.");
 }
 static void install_ao_trace(void){
     if(camera_115){install_ao_trace_115();return;}
