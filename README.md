@@ -2,7 +2,7 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
-Version 1.0.54-dev builds on a statically reviewed Door Kickers 2 1.15 candidate (Steam build 27417332) alongside the December 2 silent update (114-B). Local build, regression and in-game validation are pending. Modloader 2.0.2 (API 3) is required. The implementation retains the native mappings for 1.12, 1.13 and the earlier 1.14 executable (114-A); these archived builds are included in offline regression validation. The 1.14-B development build has passed local gameplay testing. Unsupported 1.14/1.15 executable identities are rejected rather than using unverified native addresses. The plugin supports camera toggling, orbit, zoom, panning, replay smoothing, Pause on Contact integration, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The plugin uses Modloader API 3 and the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
+Version 1.0.55-dev builds on a statically reviewed Door Kickers 2 1.15 candidate (Steam build 27417332) alongside the December 2 silent update (114-B). Local build, regression and in-game validation are pending. Modloader 2.0.2 (API 3) is required. The implementation retains the native mappings for 1.12, 1.13 and the earlier 1.14 executable (114-A); these archived builds are included in offline regression validation. The 1.14-B development build has passed local gameplay testing. Unsupported 1.14/1.15 executable identities are rejected rather than using unverified native addresses. The plugin supports camera toggling, orbit, zoom, panning, replay smoothing, Pause on Contact integration, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The plugin uses Modloader API 3 and the game's own graphics assets. The Modloader SDK header is bundled with its MIT notice in enemy_autopause/sdk/LICENSE.
 
 ## Building
 
@@ -79,3 +79,5 @@ The local development workspace deploys this DLL through its central `maintenanc
 ## License
 
 Rake5000 source, tests, build scripts and original mod files use [PolyForm Noncommercial 1.0.0](PolyForm-Noncommercial-1.0.0.txt). See [LICENSE](LICENSE) for the required copyright notice. The bundled DK2 Modloader SDK header retains its MIT license; third-party code and game assets retain their respective licenses.
+
+1.0.55-dev restores deployment portrait scaling, upright waypoint actions and trooper status placement on 1.15. See ICON_ALIGNMENT_115.md for native contracts and pending visual checks.

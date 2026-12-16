@@ -108,6 +108,10 @@ int main(void) {
     assert(!camera_native_variant(0x6b212e63,0x14a5000));
     assert(!camera_native_variant(0x6b0fe9fc,0x155d000));
     // No 115 action-symbol caller has been classified yet.
+    assert(upright_action_glyph(0x184302,CAMERA_BUILD_115));
+    const uintptr_t directional_or_other[]={0x18253c,0x1826ff,0x1831b2,0x18334f,0x1836f0,0x1838b4,0x184127,0x184554};
+    for(unsigned i=0;i<sizeof(directional_or_other)/sizeof(*directional_or_other);++i)
+        assert(!upright_action_glyph(directional_or_other[i],CAMERA_BUILD_115));
     assert(!upright_action_glyph(0x16f64b,CAMERA_BUILD_115));
     assert(upright_action_glyph(0x16f64b,CAMERA_BUILD_114_B));
     assert(!upright_action_glyph(0x16f4b7,CAMERA_BUILD_114_B));

@@ -331,14 +331,23 @@ int main(void){
   caller++;regs.r8=(uintptr_t)original_probe;deployment_scale_pre(&regs,NULL);assert(regs.r8==(uintptr_t)original_probe);
   yaw=0;
  }
- // Old caller sites must never activate the unverified 115 corrections.
+ // Old caller sites must never activate the 115 corrections.
  camera_114=camera_114b=false;camera_115=true;
  uintptr_t caller=image+0x16a2d6;DK2ML_Regs regs={0};regs.stack=(void*)&caller;regs.r15=1;regs.rsi=3;
  float initial_size[2]={.4f,.4f};memcpy(object+68,initial_size,8);
  prepare_trooper_status(&regs,(uintptr_t)object);assert(!memcmp(object+68,initial_size,8));
  caller=image+0x11dc5b;float probe[3]={1,0,0};regs.r8=(uintptr_t)probe;
  assert(deployment_scale_pre(&regs,NULL)==DK2ML_CALL_ORIGINAL&&regs.r8==(uintptr_t)probe);
- puts("PASS: four historical status-row and deployment contracts; unverified 115 callers rejected");
+ regs.rdi=3;regs.rsi=99;yaw=90;
+ caller=image+0x17f143;prepare_trooper_status(&regs,(uintptr_t)object);
+ float size115[2];memcpy(size115,object+68,8);assert(fabsf(size115[0]-.26f)<.0001f);
+ regs.rdx=(uintptr_t)probe;
+ caller=image+0x12ef42;deployment_scale_pre(&regs,NULL);assert(regs.rdx==(uintptr_t)probe);
+ caller=image+0x12f842;deployment_scale_pre(&regs,NULL);assert(regs.rdx==(uintptr_t)probe);
+ caller=image+0x12efcd;deployment_scale_pre(&regs,NULL);
+ assert(regs.rdx==(uintptr_t)deployment_scale_probe&&regs.r8==(uintptr_t)probe);
+ assert(fabsf(deployment_scale_probe[2]+1)<.0001f);
+ puts("PASS: five status-row and deployment contracts");
  free(client);
  free(world);return 0;
 }

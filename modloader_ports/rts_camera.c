@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_115?v115:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.54-dev", "Rake5000", "", 115);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.55-dev", "Rake5000", "", 115);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -648,8 +648,8 @@ static void status_batch_post(DK2ML_Regs *regs,void *user) {
 static void prepare_trooper_status(DK2ML_Regs *regs,uintptr_t object) {
     // Only the native five-entry trooper status row. Cover/LOS directional
     // batches in this same function have separate call sites.
-    if(camera_115||!status_render.valid||!regs->stack||
-        (uintptr_t)regs->stack[0]!=image+(native_rva(0x16a862,0x176db7,0x176ee7,0x16a2d6,0)))return;
+    if(!status_render.valid||!regs->stack||
+        (uintptr_t)regs->stack[0]!=image+(native_rva(0x16a862,0x176db7,0x176ee7,0x16a2d6,0x17f143)))return;
     if(status_at_feet) {
         float size[2],origin[3],adjusted[2];
         if(read_at(object+68,size,sizeof(size))&&upright_status_layout(
@@ -795,10 +795,10 @@ static void letter_quad_post(DK2ML_Regs *regs, void *user) {
 static _Thread_local float deployment_scale_probe[3];
 static int deployment_scale_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
-    if (camera_115 || !enabled || !keep_icons_upright || !active || !regs->stack ||
-        (uintptr_t)regs->stack[0] != image + (native_rva(0x11eed2,0x1265c4,0x126b66,0x11dc5b,0))) return DK2ML_CALL_ORIGINAL;
+    if (!enabled || !keep_icons_upright || !active || !regs->stack ||
+        (uintptr_t)regs->stack[0] != image + (native_rva(0x11eed2,0x1265c4,0x126b66,0x11dc5b,0x12efcd))) return DK2ML_CALL_ORIGINAL;
     upright_scale_probe(yaw, deployment_scale_probe);
-    DK2ML_SetArg(regs, 2, (uintptr_t)deployment_scale_probe);
+    DK2ML_SetArg(regs, camera_115 ? 1 : 2, (uintptr_t)deployment_scale_probe);
     return DK2ML_CALL_ORIGINAL;
 }
 static bool install_upright_icons(void) {
@@ -815,12 +815,12 @@ static bool install_upright_icons(void) {
     option.structSize = sizeof(option);
     option.type = DK2ML_OPTION_BOOL;
     option.label = "Keep icons upright";
-    option.tooltip = camera_115 ? "Keeps go-code letters upright. The action-symbol caller is not yet verified on 1.15." : "Keeps waypoint go-code letters and action symbols upright during camera rotation.";
+    option.tooltip = "Keeps waypoint go-code letters and action symbols upright during camera rotation.";
     option.value = &keep_icons_upright;
     option.onChange = upright_changed;
     DK2ML_Option placement=option;
     placement.label="Trooper status icons at feet";
-    placement.tooltip=camera_115?"Preserves your preference; the 1.15 status-row caller/register contract is not yet verified.":"Place the trooper status row near the selection ring.";
+    placement.tooltip="Place the trooper status row near the selection ring.";
     placement.value=&status_at_feet;
     placement.onChange=status_position_changed;
     if(api->AddOption(&placement)!=DK2ML_OK)return false;
@@ -830,20 +830,15 @@ static bool install_upright_icons(void) {
     ring.value=&fixed_ring_size;
     ring.onChange=ring_size_changed;
     if(api->AddOption(&ring)!=DK2ML_OK)return false;
-    // Older builds use an action-glyph return RVA inside this function.
-    // 115 does not yet use that caller; do not make an unused symbol a
-    // prerequisite for the working go-code, ring and camera features.
+    // 115 checks the direct glyph call bytes in verify_native_image instead.
     if (!camera_115 && (uintptr_t)api->ResolveSymbol("RenderPaths_BatchActionWaypoints") !=
         image+native_rva(0x16d9e0,0x178510,0x178640,0x16d130,0x181fa0)) {
         api->Log("Camera binding failed: RenderPaths_BatchActionWaypoints");return false;
     }
-    // Deploy_Update now calls ProjectToScreen directly; the status-row and
-    // action-icon return/register contracts have changed. Do not apply old
-    // caller-specific mutations to unrelated 115 geometry.
-    if(camera_115)api->Log("Tactical Orbit Camera: 115 deployment scale, status row and action glyph corrections unavailable pending caller evidence; go-codes and fixed rings retained.");
     return api->AddOption(&option) == DK2ML_OK &&
-        (camera_115 || (hook_named("GameGUI::ConvertMapToGUICoords", native_rva(0x0fb3a0,0x1091c0,0x1096f0,0xfae70,0x10b6d0), deployment_scale_pre, NULL) &&
-        hook_named("BatchLOSBlockerAndCoverAndROE", native_rva(0x1699c0,0x176150,0x176280,0x169590,0x17e470), status_batch_pre, status_batch_post))) &&
+        hook_named(camera_115 ? "Math::ProjectToScreen" : "GameGUI::ConvertMapToGUICoords",
+                   native_rva(0x0fb3a0,0x1091c0,0x1096f0,0xfae70,0x252890), deployment_scale_pre, NULL) &&
+        hook_named("BatchLOSBlockerAndCoverAndROE", native_rva(0x1699c0,0x176150,0x176280,0x169590,0x17e470), status_batch_pre, status_batch_post) &&
         hook_named("BatchGoCodeIcon", native_rva(0x16d6b0,0x178240,0x178370,0x16cdc0,0x181cd0), letter_batch_pre, letter_batch_post) &&
         hook_named("RenderObject2D::UpdateRenderData", native_rva(0x1acc30,0x1b9770,0x1b9e50,0x1aed80,0x1c8310), letter_quad_pre, letter_quad_post);
 }
@@ -926,10 +921,6 @@ static bool verify_native_image(const DK2ML_API *loader){
         loader->GetFieldOffset("Camera","m_matProjection")!=180)){
         loader->Log("Camera guard failed: %s UI or camera layout",camera_115?"115":"114-B");return false;
     }
-    // 115 has its own verified entry/layout checks above and renderer call
-    // windows in the optional renderer installers. Legacy icon sites are not
-    // valid on 115; their caller-specific mutations remain disabled.
-    if(camera_115)return true;
     typedef struct {uintptr_t rva;unsigned size;unsigned char bytes[12];} NativeSite;
     static const NativeSite sites_a[]={
         {0x126b61,5,{0xe8,0x8a,0x2b,0xfe,0xff}},
@@ -950,8 +941,13 @@ static bool verify_native_image(const DK2ML_API *loader){
         {0x97add,6,{0x89,0x05,0x25,0xcf,0xfa,0x00}},
         {0x9875b,6,{0x8b,0x05,0xa7,0xc2,0xfa,0x00}}
     };
-    const NativeSite *sites=camera_114b?sites_b:sites_a;
-    unsigned count=camera_114b?sizeof(sites_b)/sizeof(sites_b[0]):sizeof(sites_a)/sizeof(sites_a[0]);
+    static const NativeSite sites_115[]={
+        {0x12efc8,5,{0xe8,0xc3,0x38,0x12,0x00}},
+        {0x17f13e,5,{0xe8,0xcd,0x91,0x04,0x00}},
+        {0x1842fd,5,{0xe8,0x0e,0x40,0x04,0x00}},
+    };
+    const NativeSite *sites=camera_115?sites_115:camera_114b?sites_b:sites_a;
+    unsigned count=camera_115?sizeof(sites_115)/sizeof(*sites):camera_114b?sizeof(sites_b)/sizeof(sites_b[0]):sizeof(sites_a)/sizeof(sites_a[0]);
     for(unsigned i=0;i<count;++i){
         unsigned char actual[12];
         if(!read_at(image+sites[i].rva,actual,sites[i].size)||

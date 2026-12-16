@@ -19,7 +19,8 @@ static inline bool upright_action_glyph(uintptr_t return_rva, unsigned version) 
     return (version==112 && return_rva==0x16fecf) ||
            (version==113 && return_rva==0x17a8dd) ||
            (version==CAMERA_BUILD_114_A && return_rva==0x17aa0d) ||
-           (version==CAMERA_BUILD_114_B && return_rva==0x16f64b);
+           (version==CAMERA_BUILD_114_B && return_rva==0x16f64b) ||
+           (version==CAMERA_BUILD_115 && return_rva==0x184302);
 }
 static inline void upright_scale_probe(float degrees, float probe[3]) {
     float angle = degrees * 0.017453292519943295f;

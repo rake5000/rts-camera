@@ -1,15 +1,43 @@
-# Restore upright icons on DK2 1.15
+# Tactical Orbit Camera 1.0.55-dev icon contracts
 
-## Confirmed gap
+Compared both EXE/PDB pairs against the 114-B and 115 SHA-256 entries in dk2-symbol-checks handover/115/identity.json. Addresses below are hexadecimal RVAs. The native checks cover the three direct calls. Return addresses follow the five-byte calls.
 
-Current `modloader_ports/rts_camera.c` explicitly disables deployment scale and status-row corrections on 115, and `upright_action_glyph` has no 115 entry. Go-code letters and fixed selection rings use separately migrated hooks and still work. User reports deployment icons and waypoint icons fail to remain aligned during rotation; go-codes still align. This is separate from SSAO and fog.
+## Deployment
 
-## Focused local static investigation
+114-B returned to 11dc5b through GameGUI::ConvertMapToGUICoords with R8 as input. On 115, Deploy_Update calls Math::ProjectToScreen at 252890 directly. RCX points to the result, RDX to the Vector3, R8 and R9 carry matrix pointers and the viewport is argument five.
 
-Use the installed 115 EXE/PDB and the reviewed 114-B pair, no builds/CI. Compare the legacy behavior in `deployment_scale_pre`, `prepare_trooper_status`, `letter_quad_pre/post` against the 115 callers. Reuse the current 115 identity, RenderObject2D layout, and existing quad correction. Evidence from [115 calls.tsv](https://github.com/rake5000/dk2-symbol-checks/blob/dev/handover/115/calls.tsv) lists CALL instruction addresses (return RVA = call RVA + 5):
+    12ef49 lea rdx,[rsp+30h]
+    12ef55 lea rcx,[rbp+130h]
+    12ef97 mov qword ptr [rsp+30h],3f800000h
+    12efa0 mov dword ptr [rsp+38h],0
+    12efc8 e8 c3 38 12 00   call 252890
+    12efd4 movss xmm7,[rbp+130h]
+    12f019 subss xmm7,xmm6
+    12f92d mulss xmm1,xmm7
+    12f931 call ResizeDeploySlot_Recursive
 
-- `GameGUI::Deploy_Update` 0x12eeb0 now invokes `Math::ProjectToScreen` 0x252890 at 0x12ef3d, 0x12efc8, and 0x12f83d. Identify the origin and unit-X scale probes, the actual Vector3 argument/register and the result used by ResizeDeploySlot_Recursive; do not modify the ordinary deployment slot projection. Hook the exact unit-X probe, substitute camera-right vector as before. Verify call instruction bytes and ABI.
-- `RenderPaths_BatchActionWaypoints` 0x181fa0 calls `RenderObject2D::UpdateRenderData` 0x1c8310 at 0x182537, 0x1826fa, 0x1831ad, 0x18334a, 0x1836eb, 0x1838af, 0x184122, 0x1842fd and 0x18454f. Compare 114-B bracket return 0x16f4b7 and action glyph return 0x16f64b with the 115 control flow, texture and quad setup. Identify only the non-directional action icon return, excluding brackets, aim sectors, proximity lines and animated directional geometry. Confirm dirty flag behavior during rotation and whether an additional waypoint caller needs the same treatment.
-- `BatchLOSBlockerAndCoverAndROE` 0x17e470 calls UpdateRenderData at 0x17e779, 0x17e8fb, 0x17f13e, 0x17f4a9, 0x17f69f, 0x17f89d. Compare old 114-B status row return 0x16a2d6, verify the row index/count registers and foot origin; exclude directional cover/LOS draws. Restore the existing status-at-feet option only with the verified contract.
+Only return 12efcd substitutes camera right. The origin return 12ef42 supplies the reference X in XMM6. Slot projection returns to 12f842 unchanged.
 
-Return the verified return RVAs, argument/register mappings and short instruction windows plus rationale. Keep 114-B and earlier paths unchanged. Do not blanket-rotate every UpdateRenderData call. Tests: deployment portraits and hit targets during yaw/zoom/tilt; action icons upright while waypoint brackets and directional indicators retain their native orientation; go-codes unchanged; status row at feet and upright if enabled. No guess-based runtime patch in 1.0.53-dev.
+## Waypoints
+
+114-B bracket 16f4b7 and glyph 16f64b map to 184127 and 184302. Both versions test waypoint flag 10h at +224h and select the override or texture +38h/+3ch. RCX is the stack RenderObject2D. Dirty is set on each pass before texture equality can skip the binding.
+
+    1841f9 mov byte ptr [rbp+20h],1
+    18428f test byte ptr [r14+224h],10h
+    1842c1 mov esi,[rsi+3ch]
+    1842f9 lea rcx,[rbp+10h]
+    1842fd e8 0e 40 04 00   call 1c8310
+
+No second matching caller. The two GetFOVBoundingLines paths draw directional pairs, and the 1831b2/18334f pair uses GetLookAtDir with action-indexed texture tables and a direction-dependent basis. The last draw at 184554 uses a separate object. Keep these native.
+
+## Status
+
+BatchLOSBlockerAndCoverAndROE saves RCX in RBX at 17e49d. Foot XYZ starts at +6c, with X and Z loaded at 17f003 and 17f009. The five-entry row formerly returned to 16a2d6 with R15D/ESI. On 115 the count is EDI. RSI holds the batch.
+
+    17f044 mov r14d,[rbp+r15*4+88h]
+    17f13a lea rcx,[rbp-60h]
+    17f13e e8 cd 91 04 00   call 1c8310
+    17f234 inc r15d
+    17f237 cmp r15d,edi
+
+Only return 17f143 uses the status layout and basis. Test portrait size and hit targets through rotation, zoom and tilt, glyphs versus directional indicators, go-codes, rings and both status options in game.
