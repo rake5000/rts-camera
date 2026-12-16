@@ -52,7 +52,7 @@ static inline bool ao_path_is(const char *path,const char *name){
     while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
     return !*base&&!*name;
 }
-enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8, AO_FOG_DEPTH_CLAMP=16, AO_SMALL_NEAR=32 };
+enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8, AO_FOG_DEPTH_CLAMP=16, AO_SMALL_NEAR=32, AO_PIXEL_PASSES=64, AO_WIDE_NORMAL=128 };
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
     int fb,unsigned input,unsigned output){
     return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
@@ -75,6 +75,12 @@ static inline bool ao115_fog_writer(uintptr_t caller,const char *vert,const char
 }
 static inline bool ao_stencil_writer(unsigned mask,unsigned sfail,unsigned dfail,unsigned dpass){
     return (mask&0x50u)&&(sfail!=0x1e00u||dfail!=0x1e00u||dpass!=0x1e00u);
+}
+// Same-size targets use one-to-one fragment/texel addressing. The
+// native bilateral offsets are in normalized texture coordinates.
+static inline int ao_pixel_offset(float offset,int extent){
+    if(!isfinite(offset)||extent<=0||fabsf(offset*extent)>32.f)return 0;
+    return (int)roundf(offset*extent);
 }
 static inline bool ao_uniform_member(const char *name,const char *member){
     if(!name||!member)return false;

@@ -42,6 +42,9 @@ int main(void){
     assert(!ao115_fog_writer(0x1c20ae,"unified.vert","unified.frag",0,true,0x207,0x10,0xffff,0x1e00,0x1e00,0x1e01));
     assert(!ao115_fog_writer(0x1c1ce2,"unified.vert","unified.frag",0,true,0x207,0x40,0x40,0x1e00,0x1e01,0x1e01));
     assert(!ao115_fog_writer(0x1c20ae,"unified.vert","gossao.frag",0,true,0x207,0x10,0x10,0x1e00,0x1e00,0x1e01));
+    assert(ao_pixel_offset(1.f/3840,3840)==1);
+    assert(ao_pixel_offset(-2.f/2161,2161)==-2);
+    assert(ao_pixel_offset(NAN,2161)==0&&ao_pixel_offset(1,2161)==0);
     assert(ao_stencil_writer(0x10,0x1e00,0x1e00,0x1e01));
     assert(!ao_stencil_writer(0x80,0x1e00,0x1e00,0x1e01));
     assert(!ao_stencil_writer(0x50,0x1e00,0x1e00,0x1e00));

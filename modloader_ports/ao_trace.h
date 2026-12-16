@@ -4,12 +4,13 @@
 #include <stdlib.h>
 // Manual one-frame diagnostic plus opt-in 115 rendering experiments.
 // Native shader manager layout and draw contracts reused from GIBe.
-// All experiments default off. Bounded texture readback only on a requested frame.
+// Validated fog stencil clamp defaults on for 115. SSAO experiments off.
 enum { AO_SHADER_CAP=4096, AO_DRAW_CAP=256, AO_PATH_CAP=160 };
 static uintptr_t ao_shader_manager_global,ao_request_manager_115;
 static struct {char vertex[AO_PATH_CAP],fragment[AO_PATH_CAP];uint64_t flags;} ao_paths[AO_SHADER_CAP];
 static bool ao_ready;
-static volatile LONG ao_pending,ao_sequence,ao_experiment_mode,ao_experiment_revision;
+static volatile LONG ao_pending,ao_sequence,ao_experiment_revision;
+static volatile LONG ao_experiment_mode=AO_FOG_DEPTH_CLAMP;
 static _Thread_local struct {
     LONG id;
     uintptr_t renderer,mission;
@@ -59,14 +60,14 @@ static bool ao_near_requested(void){
 }
 static bool ao_diagnostic_key(WPARAM key){
     if(!ao_ready||!render_mission_camera())return false;
-    if(camera_115&&(key==VK_F2||key==VK_F3||key==VK_F4||key==VK_F5||key==VK_F6||key==VK_F7)){
-        LONG bit=key==VK_F2?AO_SMALL_NEAR:key==VK_F3?AO_FOG_DEPTH_CLAMP:key==VK_F4?AO_BYPASS_FOG_STENCIL:key==VK_F5?AO_BYPASS_SSAO:key==VK_F6?AO_HIGH_PRECISION:AO_BYPASS_HEIGHT_FOG;
+    if(camera_115&&(key==VK_F2||key==VK_F3||key==VK_F4||key==VK_F5||key==VK_F6||key==VK_F7||key==VK_F9||key==VK_F10)){
+        LONG bit=key==VK_F2?AO_SMALL_NEAR:key==VK_F3?AO_FOG_DEPTH_CLAMP:key==VK_F4?AO_BYPASS_FOG_STENCIL:key==VK_F5?AO_BYPASS_SSAO:key==VK_F6?AO_HIGH_PRECISION:key==VK_F7?AO_BYPASS_HEIGHT_FOG:key==VK_F9?AO_PIXEL_PASSES:AO_WIDE_NORMAL;
         LONG mode=InterlockedCompareExchange(&ao_experiment_mode,0,0)^bit;
         InterlockedExchange(&ao_experiment_mode,mode);
         InterlockedIncrement(&ao_experiment_revision);
-        api->Log("TOC AO experiments: bypass-ssao=%d high-precision=%d bypass-height-fog=%d bypass-fog-stencil=%d small-near=%d fog-depth-clamp=%d",
+        api->Log("TOC AO experiments: bypass-ssao=%d high-precision=%d bypass-height-fog=%d bypass-fog-stencil=%d small-near=%d fog-depth-clamp=%d pixel-passes=%d wide-normal=%d",
             (int)!!(mode&AO_BYPASS_SSAO),(int)!!(mode&AO_HIGH_PRECISION),(int)!!(mode&AO_BYPASS_HEIGHT_FOG),(int)!!(mode&AO_BYPASS_FOG_STENCIL),
-            (int)!!(mode&AO_SMALL_NEAR),(int)!!(mode&AO_FOG_DEPTH_CLAMP));
+            (int)!!(mode&AO_SMALL_NEAR),(int)!!(mode&AO_FOG_DEPTH_CLAMP),(int)!!(mode&AO_PIXEL_PASSES),(int)!!(mode&AO_WIDE_NORMAL));
         return true;
     }
     if(key!=VK_F8)return false;
@@ -134,6 +135,7 @@ static int ao_shader_handle(GLuint program){
 #include "ao_color_probe.h"
 static void ao_matrix(const char *label,const float values[16]);
 #include "ao_coverage_probe.h"
+#include "ao_quality.h"
 static void ao_matrix(const char *label,const float values[16]){
     for(int row=0;row<4;row++)api->Log("TOC AO %ld %s matrix[%d] %.7g %.7g %.7g %.7g",
         ao_capture.id,label,row,values[row*4],values[row*4+1],values[row*4+2],values[row*4+3]);
@@ -412,6 +414,16 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
             else r->scratch[2]=pass;
         }
     }
+    if(result==DK2ML_CALL_ORIGINAL&&camera_115&&ao_experiment.active){
+        if(ao_quality_replace()){
+            // Our independent draw has completed. The native submission is
+            // skipped; the skipper's own post callback will not execute.
+            if(r->scratch[2])ao_color_after((unsigned)r->scratch[2]);
+            r->scratch[2]=0;
+            return DK2ML_SKIP_ORIGINAL;
+        }
+        if(ao_quality_normal_pre())r->scratch[1]=1;
+    }
     if(result==DK2ML_CALL_ORIGINAL&&camera_115&&ao_experiment.active&&
         (ao_experiment.mode&AO_FOG_DEPTH_CLAMP)&&ao_fog_depth_clamp(r))
         r->scratch[0]=1;
@@ -426,6 +438,7 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
 }
 static void ao_draw_post(DK2ML_Regs *r,void *u){
     (void)u;
+    if(r->scratch[1])ao_quality_normal_post();
     if(r->scratch[0])glDisable(0x864f); // GL_DEPTH_CLAMP
     if(r->scratch[3])glEnable(GL_STENCIL_TEST);
     if(r->scratch[2]&&ao_capture.id)ao_color_after((unsigned)r->scratch[2]);
@@ -500,7 +513,7 @@ static void install_ao_trace_115(void){
         api->Log("TOC AO diagnostics unavailable on 115: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
-    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F2 near plane 0.1m, F3 fog stencil depth clamp, F4 bypass fog stencil, F5 bypass SSAO, F6 R32F depth, F7 bypass height fog, F8 capture; all overrides off.");
+    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F2 near plane 0.1m, F3 fog stencil depth clamp, F4 bypass fog stencil, F5 bypass SSAO, F6 R32F depth, F7 bypass height fog, F8 capture, F9 pixel-addressed SSAO blur/composite, F10 wider normals; fog clamp on, all other overrides off.");
 }
 static void install_ao_trace(void){
     if(camera_115){install_ao_trace_115();return;}

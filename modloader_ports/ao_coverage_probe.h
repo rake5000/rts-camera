@@ -59,7 +59,7 @@ static bool ao_fog_depth_clamp(DK2ML_Regs *r){
     GLint fb=0,p=0,func=0,ref=0,mask=0,ops[3],backfunc=0,backref=0,backmask=0,back[3];
     glGetIntegerv(0x8ca6,&fb);if(fb)return false;
     glGetIntegerv(0x8b8d,&p);if(p<=0)return false;
-    int h=ao_shader_handle((GLuint)p);if(h<0)return false;
+    int h=ao_shader_handle((GLuint)p);
     glGetIntegerv(GL_STENCIL_FUNC,&func);glGetIntegerv(GL_STENCIL_REF,&ref);
     glGetIntegerv(GL_STENCIL_WRITEMASK,&mask);
     glGetIntegerv(GL_STENCIL_FAIL,&ops[0]);glGetIntegerv(GL_STENCIL_PASS_DEPTH_FAIL,&ops[1]);glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS,&ops[2]);
@@ -67,8 +67,12 @@ static bool ao_fog_depth_clamp(DK2ML_Regs *r){
     glGetIntegerv(0x8801,&back[0]);glGetIntegerv(0x8802,&back[1]);glGetIntegerv(0x8803,&back[2]);
     bool depth=glIsEnabled(GL_DEPTH_TEST)!=0;
     if(func!=backfunc||ref!=backref||mask!=backmask||memcmp(ops,back,sizeof ops)||
-       !ao115_fog_writer(caller,ao_paths[h].vertex,ao_paths[h].fragment,fb,depth,
+       !ao115_fog_writer(caller,"unified.vert","unified.frag",fb,depth,
         (unsigned)func,(unsigned)ref,(unsigned)mask,(unsigned)ops[0],(unsigned)ops[1],(unsigned)ops[2]))return false;
+    // The default correction can run on the first frame of a new mission,
+    // before every native shader was present in the RenderGame snapshot.
+    if(h<0){ao_snapshot_programs();h=ao_shader_handle((GLuint)p);}
+    if(h<0||!ao_path_is(ao_paths[h].vertex,"unified.vert")||!ao_path_is(ao_paths[h].fragment,"unified.frag"))return false;
     bool prior=glIsEnabled(0x864f)!=0; // GL_DEPTH_CLAMP
     if(!prior)glEnable(0x864f);
     bool actual=glIsEnabled(0x864f)!=0;
