@@ -36,6 +36,14 @@ int main(void){
     assert(ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog.frag",0));
     assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog_editor.frag",0));
     assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/map_exterior.frag",0));
+    assert(ao115_coverage_pass(0x1c4f36u,"ssao_blur.frag",5,12,12,7,7));
+    assert(!ao115_coverage_pass(0x1c4f36u,"ssao_blur.frag",5,12,12,8,7));
+    assert(!ao115_coverage_pass(0x1c4f36u,"gossao_blur.frag",5,12,12,7,7));
+    assert(ao115_coverage_pass(0x1c4f36u,"swizzle_red_to_alpha.frag",0,12,12,0,7));
+    assert(!ao115_coverage_pass(0x1c4f36u,"swizzle_red_to_alpha.frag",0,11,12,0,7));
+    assert(ao_stencil_writer(0x10,0x1e00,0x1e00,0x1e01));
+    assert(!ao_stencil_writer(0x80,0x1e00,0x1e00,0x1e01));
+    assert(!ao_stencil_writer(0x50,0x1e00,0x1e00,0x1e00));
     assert(ao_uniform_member("inEyePos","inEyePos"));
     assert(ao_uniform_member("uniforms.inEyePos","inEyePos"));
     assert(!ao_uniform_member("inEyePosition","inEyePos"));

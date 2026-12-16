@@ -52,7 +52,7 @@ static inline bool ao_path_is(const char *path,const char *name){
     while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
     return !*base&&!*name;
 }
-enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8 };
+enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_BYPASS_HEIGHT_FOG=4, AO_BYPASS_FOG_STENCIL=8, AO_RASTER_NORMALIZE=16, AO_REPLACE_QUAD=32 };
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
     int fb,unsigned input,unsigned output){
     return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
@@ -63,6 +63,17 @@ static inline bool ao115_height_fog_matches(uintptr_t caller,const char *path,in
         (ao_path_is(path,"height_fog.frag")||ao_path_is(path,"height_fog_new.frag"));
 }
 // Match a reflected uniform name, including a named block instance.
+// Scope coverage experiments to the traced SSAO chain; not other swizzles,
+ // GOSSAO or world geometry.
+static inline bool ao115_coverage_pass(uintptr_t caller,const char *path,int fb,
+    unsigned input,unsigned result,unsigned depth_input,unsigned depth){
+    if(caller!=0x1c4f36u||!input||input!=result)return false;
+    if(fb>0)return depth&&depth_input==depth&&ao_path_is(path,"ssao_blur.frag");
+    return ao_path_is(path,"swizzle_red_to_alpha.frag");
+}
+static inline bool ao_stencil_writer(unsigned mask,unsigned sfail,unsigned dfail,unsigned dpass){
+    return (mask&0x50u)&&(sfail!=0x1e00u||dfail!=0x1e00u||dpass!=0x1e00u);
+}
 static inline bool ao_uniform_member(const char *name,const char *member){
     if(!name||!member)return false;
     const char *dot=strrchr(name,'.');

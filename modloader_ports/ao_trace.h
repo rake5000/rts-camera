@@ -56,13 +56,14 @@ static bool ao_gl_ready(void){
 }
 static bool ao_diagnostic_key(WPARAM key){
     if(!ao_ready||!render_mission_camera())return false;
-    if(camera_115&&(key==VK_F4||key==VK_F5||key==VK_F6||key==VK_F7)){
-        LONG bit=key==VK_F4?AO_BYPASS_FOG_STENCIL:key==VK_F5?AO_BYPASS_SSAO:key==VK_F6?AO_HIGH_PRECISION:AO_BYPASS_HEIGHT_FOG;
+    if(camera_115&&(key==VK_F2||key==VK_F3||key==VK_F4||key==VK_F5||key==VK_F6||key==VK_F7)){
+        LONG bit=key==VK_F2?AO_REPLACE_QUAD:key==VK_F3?AO_RASTER_NORMALIZE:key==VK_F4?AO_BYPASS_FOG_STENCIL:key==VK_F5?AO_BYPASS_SSAO:key==VK_F6?AO_HIGH_PRECISION:AO_BYPASS_HEIGHT_FOG;
         LONG mode=InterlockedCompareExchange(&ao_experiment_mode,0,0)^bit;
         InterlockedExchange(&ao_experiment_mode,mode);
         InterlockedIncrement(&ao_experiment_revision);
-        api->Log("TOC AO experiments: bypass-ssao=%d high-precision=%d bypass-height-fog=%d bypass-fog-stencil=%d",
-            (int)!!(mode&AO_BYPASS_SSAO),(int)!!(mode&AO_HIGH_PRECISION),(int)!!(mode&AO_BYPASS_HEIGHT_FOG),(int)!!(mode&AO_BYPASS_FOG_STENCIL));
+        api->Log("TOC AO experiments: bypass-ssao=%d high-precision=%d bypass-height-fog=%d bypass-fog-stencil=%d raster-normalize=%d replace-quad=%d",
+            (int)!!(mode&AO_BYPASS_SSAO),(int)!!(mode&AO_HIGH_PRECISION),(int)!!(mode&AO_BYPASS_HEIGHT_FOG),(int)!!(mode&AO_BYPASS_FOG_STENCIL),
+            (int)!!(mode&AO_RASTER_NORMALIZE),(int)!!(mode&AO_REPLACE_QUAD));
         return true;
     }
     if(key!=VK_F8)return false;
@@ -128,6 +129,7 @@ static int ao_shader_handle(GLuint program){
 #include "ao_experiments.h"
 #include "ao_depth_probe.h"
 #include "ao_color_probe.h"
+#include "ao_coverage_probe.h"
 static void ao_matrix(const char *label,const float values[16]){
     for(int row=0;row<4;row++)api->Log("TOC AO %ld %s matrix[%d] %.7g %.7g %.7g %.7g",
         ao_capture.id,label,row,values[row*4],values[row*4+1],values[row*4+2],values[row*4+3]);
@@ -295,7 +297,7 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     ao_capture.id=id;ao_capture.renderer=renderer;ao_capture.mission=mission;
     ao_capture.count=ao_capture.draws=ao_capture.overflow=ao_capture.targets=ao_capture.candidates=0;
     ao_capture.stage115=AO115_BEFORE_DEPTH;
-    if(camera_115)ao_probe_begin();
+    if(camera_115){ao_probe_begin();ao_coverage_begin();}
     ao_snapshot_programs();
     r->scratch[0]=(uint64_t)id;
     api->Log("TOC AO %ld begin build=%s shaders=%u experiment-mode=%ld",id,camera_115?"115":"114-B",ao_capture.shader_count,mode);
@@ -392,8 +394,9 @@ static int ao_trace_draw_pre(DK2ML_Regs *r,void *u){
     return DK2ML_CALL_ORIGINAL;
 }
 static int ao_draw_pre(DK2ML_Regs *r,void *u){
-    r->scratch[2]=r->scratch[3]=0;
+    r->scratch[0]=r->scratch[1]=r->scratch[2]=r->scratch[3]=0;
     int result=DK2ML_CALL_ORIGINAL;
+    if(camera_115&&ao_capture.id)ao_stencil_trace(r);
     if(camera_115&&ao_experiment.active)result=ao_experiment_draw(r);
     ao_trace_draw_pre(r,u); // capture upgraded inputs and even a bypassed draw
     if(camera_115&&ao_capture.id&&ao_probe.ready){
@@ -405,6 +408,8 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
             else r->scratch[2]=pass;
         }
     }
+    if(camera_115&&(ao_capture.id||ao_experiment.active))
+        ao_coverage_pre(r,u,result);
     // Disable only for the verified height-fog draw, after baseline state
     // and stencil readback. The matching post restores it immediately.
     if(result==DK2ML_CALL_ORIGINAL&&camera_115&&ao_experiment.active&&
@@ -416,6 +421,7 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
 }
 static void ao_draw_post(DK2ML_Regs *r,void *u){
     (void)u;
+    if(r->scratch[0])ao_coverage_restore();
     if(r->scratch[3])glEnable(GL_STENCIL_TEST);
     if(r->scratch[2]&&ao_capture.id)ao_color_after((unsigned)r->scratch[2]);
 }
@@ -432,7 +438,7 @@ static void ao_game_post(DK2ML_Regs *r,void *u){
             h>=0?ao_paths[h].vertex:"?",h>=0?ao_paths[h].fragment:"?",
             (unsigned long long)(h>=0?ao_paths[h].flags:0));
     }
-    if(camera_115)ao_probe_end();
+    if(camera_115){ao_probe_end();ao_coverage_end();}
     api->Log("TOC AO %ld end draws=%u groups=%u targets=%u candidates=%u overflow=%u",ao_capture.id,ao_capture.draws,ao_capture.count,ao_capture.targets,ao_capture.candidates,ao_capture.overflow);
     ao_capture.id=0;
 }
@@ -479,7 +485,7 @@ static void install_ao_trace_115(void){
     DK2ML_PostFn post[]={ao_shader115_post,ao_game_post,ao_draw_post,ao_draw_post};
     unsigned created=0,enabled_count=0;
     for(;created<4;created++)
-        if(api->CreateSafeHook(targets[created],pre[created],post[created],NULL)!=DK2ML_OK)break;
+        if(api->CreateSafeHook(targets[created],pre[created],post[created],created==3?(void*)1:NULL)!=DK2ML_OK)break;
     if(created==4){
         for(;enabled_count<4;enabled_count++)
             if(api->EnableHook(targets[enabled_count])!=DK2ML_OK)break;
@@ -489,7 +495,7 @@ static void install_ao_trace_115(void){
         api->Log("TOC AO diagnostics unavailable on 115: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
-    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F4 bypass fog stencil, F5 bypass SSAO, F6 R32F depth, F7 bypass height fog, F8 capture; all overrides off.");
+    api->Log("TOC AO diagnostic ready (115): Ctrl+Shift+F2 replace SSAO quad, F3 normalize SSAO raster, F4 bypass fog stencil, F5 bypass SSAO, F6 R32F depth, F7 bypass height fog, F8 capture; all overrides off.");
 }
 static void install_ao_trace(void){
     if(camera_115){install_ao_trace_115();return;}
