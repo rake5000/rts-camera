@@ -5,26 +5,6 @@
 #include <stddef.h>
 static bool near(float a,float b){return fabsf(a-b)<0.003f;}
 int main(void){
-    assert(ao_trace_path("data/shaders/GOSSAO.frag"));
-    assert(ao_trace_path("data/shaders/linearize_depth.frag"));
-    assert(ao_trace_path("data/shaders/ambient_occlusion.frag"));
-    assert(!ao_trace_path("data/shaders/unified.frag"));
-    assert(ao_trace_candidate(0x162875u));
-    assert(!ao_trace_candidate(0x162874u)&&!ao_trace_candidate(0x14b67du)&&!ao_trace_candidate(0));
-    // 115 sequence is independent of 114-B return addresses and GL IDs.
-    Ao115Stage stage=AO115_BEFORE_DEPTH;
-    assert(!ao115_candidate(&stage,"","",false,true,false));
-    assert(!ao115_candidate(&stage,"","data/shaders/gossao.frag",false,true,true));
-    assert(!ao115_candidate(&stage,"","data/shaders/linearize_depth.frag",true,true,false));
-    assert(stage==AO115_AFTER_DEPTH);
-    assert(ao115_candidate(&stage,"","",false,true,false));
-    assert(!ao115_candidate(&stage,"","",false,true,true));
-    assert(!ao115_candidate(&stage,"","",false,false,false));
-    assert(!ao115_candidate(&stage,"","data/shaders/ssao_blur.frag",false,true,false));
-    assert(stage==AO115_AFTER_BLUR&&!ao115_candidate(&stage,"","",false,true,false));
-    assert(ao115_candidate(&stage,"","data/shaders/ssao.frag",false,true,false));
-    stage=AO115_BEFORE_DEPTH;
-    assert(!ao115_candidate(&stage,"","",true,true,false)&&stage==AO115_AFTER_DEPTH);
     assert(ao_path_is("data/shaders/SSAO_blur.frag","ssao_blur.frag"));
     assert(ao_path_is("data\\shaders\\height_fog.frag","height_fog.frag"));
     assert(!ao_path_is("data/shaders/gossao_blur.frag","ssao_blur.frag"));
@@ -35,9 +15,6 @@ int main(void){
     assert(!ao115_composite_matches(0x1c4f36u,"data/shaders/swizzle_red_to_alpha.frag",4027,4026));
     assert(!ao115_composite_matches(0x1c4f36u,"data/shaders/swizzle_red_to_alpha.frag",0,0));
     assert(!ao115_composite_matches(0x1c20bcu,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
-    assert(ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog.frag"));
-    assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/height_fog_editor.frag"));
-    assert(!ao115_height_fog_matches(0x1c4f36u,"data/shaders/map_exterior.frag"));
     assert(ao115_fog_top_state(0x207,0x40,0x40,0x1e01));
     assert(ao115_fog_top_state(0x207,0xf0,0x40,0x1e01)); // irrelevant reference bits
     assert(!ao115_fog_top_state(0x202,0x40,0x40,0x1e01));
@@ -67,40 +44,10 @@ int main(void){
         rays.eye[1]=3;assert(!ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
         rays.eye[0]=0;rays.forward[1]=1;assert(!ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
     }
-    assert(ao_fog_bits(0xff)==0x50);
-    assert(ao_fog_stencil_pass(0x10)&&ao_fog_stencil_pass(0xb0));
-    assert(!ao_fog_stencil_pass(0x50)&&!ao_fog_stencil_pass(0x40)&&!ao_fog_stencil_pass(0));
-    assert(ao_uniform_member("inEyePos","inEyePos"));
-    assert(ao_uniform_member("uniforms.inEyePos","inEyePos"));
-    assert(!ao_uniform_member("inEyePosition","inEyePos"));
-    assert(ao_uniform_range(16,3,32)&&ao_uniform_range(0,2,8));
-    assert(!ao_uniform_range(-1,3,32)&&!ao_uniform_range(24,3,32));
     assert(ao_precision_format(0x822a,true,false)==0x822e);
     assert(ao_precision_format(0x822e,false,true)==0x822a);
     assert(ao_precision_format(0x822e,false,false)==0x822e);
     assert(ao_precision_format(0x8229,true,false)==0x8229);
-    {
-        float conversion[4]={-54.5f,55.5f,-109,110};
-        assert(fabsf(ao_depth_expected(0,conversion)-1.f/110)<1e-7f);
-        assert(fabsf(ao_depth_expected(1,conversion)-1)<1e-7f);
-        assert(isnan(ao_depth_expected(-1,conversion)));
-        float corners[4][3]={{-10,-5,-100},{10,-5,-100},{10,5,-100},{-10,5,-100}};
-        float inverse[16]={1,0,0,10,0,1,0,20,0,0,1,30,0,0,0,1};
-        float eye[3]={10,20,30},world[3];
-        ao_fog_world(corners,inverse,eye,.5f,.5f,.1f,world);
-        assert(near(world[0],10)&&near(world[1],20)&&near(world[2],20));
-        ao_fog_world(corners,inverse,eye,0,1,.1f,world);
-        assert(near(world[0],9)&&near(world[1],20.5f)&&near(world[2],20));
-        float rotated[16]={0,0,1,10,0,1,0,20,-1,0,0,30,0,0,0,1};
-        ao_fog_world(corners,rotated,eye,1,0,.1f,world);
-        assert(near(world[0],0)&&near(world[1],19.5f)&&near(world[2],29));
-        assert(ao_probe_pixel(0,2161)==0&&ao_probe_pixel(1,2161)==2160);
-        assert(ao_probe_pixel(.5f,2161)==1080&&ao_probe_pixel(NAN,2161)==-1);
-    }
-    assert(ao_float_components(0x8b5c)==16&&ao_float_components(0x8b5b)==9);
-    assert(ao_int_components(0x8b55)==4&&ao_int_components(0x8b5e)==0);
-    assert(ao_sampler_target(0x8b5e)==0x0de1&&ao_sampler_target(0x9108)==0x9100);
-    assert(!ao_float_components(0x8b5e)&&!ao_sampler_target(0x1406));
     assert(near(rts_pitch(3),-75));assert(near(rts_pitch(9),-75));assert(near(rts_pitch(12),-75));assert(near(rts_pitch(15),-75));assert(near(rts_pitch(180),-85));
     assert(rts_pitch(60)<rts_pitch(30)&&rts_pitch(120)<rts_pitch(60));
     assert(rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==180);

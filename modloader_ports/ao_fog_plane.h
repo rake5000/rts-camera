@@ -52,7 +52,7 @@ static bool ap_ready(void){
     return ao_plane.program&&ao_plane.vao;
 }
 static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
-    if(!(ao_experiment.mode&AO_FOG_ANALYTIC)||!r->stack||
+    if(!ao_experiment.correct||!r->stack||
        fog_rva(r->stack[0])!=0x1c1ce2u||arrays||
        DK2ML_Arg(r,0)!=GL_TRIANGLES||DK2ML_Arg(r,1)!=6||DK2ML_Arg(r,2)!=GL_UNSIGNED_SHORT||
        glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST))return false;

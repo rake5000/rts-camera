@@ -41,3 +41,7 @@ BatchLOSBlockerAndCoverAndROE saves RCX in RBX at 17e49d. Foot XYZ starts at +6c
     17f237 cmp r15d,edi
 
 Only return 17f143 uses the status layout and basis. Test portrait size and hit targets through rotation, zoom and tilt, glyphs versus directional indicators, go-codes, rings and both status options in game.
+
+## Validation
+
+1.0.55-dev: user reported PASS for deployment portraits and click targets, waypoint action icons, directional indicators, trooper status at feet, go-codes and rings, and all three AA modes. The icon migration is complete. 1.0.56-dev retains the verified contracts unchanged.
