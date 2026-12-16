@@ -76,6 +76,10 @@ static inline bool ao115_fog_writer(uintptr_t caller,const char *vert,const char
 static inline bool ao_stencil_writer(unsigned mask,unsigned sfail,unsigned dfail,unsigned dpass){
     return (mask&0x50u)&&(sfail!=0x1e00u||dfail!=0x1e00u||dpass!=0x1e00u);
 }
+// Fog consumer uses GL_EQUAL with ref 0x10 and mask 0x50.
+// Track relevant bits separately from the consumer's pass/fail predicate.
+static inline unsigned ao_fog_bits(unsigned stencil){return stencil&0x50u;}
+static inline bool ao_fog_stencil_pass(unsigned stencil){return ao_fog_bits(stencil)==0x10u;}
 // Same-size targets use one-to-one fragment/texel addressing. The
 // native bilateral offsets are in normalized texture coordinates.
 static inline int ao_pixel_offset(float offset,int extent){
