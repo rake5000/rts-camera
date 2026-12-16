@@ -52,7 +52,7 @@ static inline bool ao_path_is(const char *path,const char *name){
     while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
     return !*base&&!*name;
 }
-enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_PIXEL_BLUR=32, AO_PIXEL_COMPOSITE=64, AO_WIDE_NORMAL=128, AO_FOG_ANALYTIC=256 };
+enum { AO_BYPASS_SSAO=1, AO_HIGH_PRECISION=2, AO_PIXEL_BLUR=32, AO_PIXEL_COMPOSITE=64, AO_FOG_ANALYTIC=256 };
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
     int fb,unsigned input,unsigned output){
     return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&

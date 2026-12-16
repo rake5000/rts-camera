@@ -8,10 +8,6 @@ static _Thread_local struct {
     HGLRC context;
     GLuint vao,blur,composite;
     bool attempted;
-    GLuint normal_program;
-    GLint normal_loc;
-    float normal_original[2];
-    bool normal_active;
 } ao_quality;
 static GLuint (APIENTRY *aq_create_shader)(GLenum);
 static void (APIENTRY *aq_shader_source)(GLuint,GLsizei,const char *const*,const GLint*);
@@ -27,7 +23,6 @@ static void (APIENTRY *aq_use)(GLuint);
 static void (APIENTRY *aq_uniform1i)(GLint,GLint);
 static void (APIENTRY *aq_uniform1fv)(GLint,GLsizei,const GLfloat*);
 static void (APIENTRY *aq_uniform2iv)(GLint,GLsizei,const GLint*);
-static void (APIENTRY *aq_uniform2fv)(GLint,GLsizei,const GLfloat*);
 static void (APIENTRY *aq_gen_vao)(GLsizei,GLuint*);
 static void (APIENTRY *aq_bind_vao)(GLuint);
 static void (APIENTRY *aq_draw_instanced)(GLenum,GLint,GLsizei,GLsizei);
@@ -167,32 +162,5 @@ static bool ao_quality_replace(void){
     if(ao_exp_report(bit))api->Log("TOC AO pixel %s applied native=%u units=%d/%d size=%dx%d offsets=(%d,%d),(%d,%d)",
         blur?"blur":"composite",native,au,du,vp[2],vp[3],offsets[2],offsets[3],offsets[4],offsets[5]);
     return true;
-}
-static bool ao_quality_normal_pre(void){
-    if(!(ao_experiment.mode&AO_WIDE_NORMAL)||ao_experiment.quality_pass!=AO_QUALITY_NORMAL||ao_quality.normal_active)return false;
-    GLuint p=ao_experiment.quality_program;
-    GLint loc=fog_get_uniform_location(p,"depthTexPixelSize"),vp[4]={0},current=0;
-    if(loc<0)return false;
-    glGetIntegerv(GL_VIEWPORT,vp);glGetIntegerv(0x8b8d,&current);
-    if((GLuint)current!=p||vp[2]<=0||vp[3]<=0)return false;
-    float v[2]={0};fog_get_uniform_fv(p,loc,v);
-    // Verified shader uses this uniform only for forward-difference
-    // surface normals. Keep radius, projection, bias and strength intact.
-    if(!isfinite(v[0])||!isfinite(v[1])||fabsf(v[0]*vp[2]-1)>0.01f||fabsf(v[1]*vp[3]-1)>0.01f)return false;
-    aq_uniform2fv=(void*)wglGetProcAddress("glUniform2fv");
-    if(!ao_valid_proc((uintptr_t)aq_uniform2fv))return false;
-    ao_quality.normal_program=p;ao_quality.normal_loc=loc;
-    memcpy(ao_quality.normal_original,v,sizeof v);
-    float wide[2]={3*v[0],3*v[1]};aq_uniform2fv(loc,1,wide);
-    ao_quality.normal_active=true;ao_experiment.seen|=AO_SEEN_WIDE_NORMAL;
-    if(ao_exp_report(AO_SEEN_WIDE_NORMAL))api->Log("TOC AO wider normals applied program=%u pixel-size=(%.8g %.8g) -> (%.8g %.8g)",p,v[0],v[1],wide[0],wide[1]);
-    return true;
-}
-static void ao_quality_normal_post(void){
-    if(!ao_quality.normal_active)return;
-    GLint p=0;glGetIntegerv(0x8b8d,&p);
-    if((GLuint)p==ao_quality.normal_program)aq_uniform2fv(ao_quality.normal_loc,1,ao_quality.normal_original);
-    else api->Log("TOC AO wider normal uniform restore unavailable: program changed");
-    ao_quality.normal_active=false;
 }
 #endif

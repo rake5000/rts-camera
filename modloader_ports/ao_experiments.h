@@ -19,7 +19,7 @@ static _Thread_local struct {
 } ao_experiment;
 static GLenum (APIENTRY *ao_check_framebuffer)(GLenum);
 
-enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_PIXEL_BLUR=32, AO_SEEN_PIXEL_COMPOSITE=64, AO_SEEN_WIDE_NORMAL=128, AO_SEEN_ANALYTIC_FOG=256 };
+enum { AO_SEEN_DEPTH=1, AO_SEEN_COMPOSITE=2, AO_SEEN_PIXEL_BLUR=32, AO_SEEN_PIXEL_COMPOSITE=64, AO_SEEN_ANALYTIC_FOG=256 };
 static bool ao_exp_report(unsigned bit){
     bool report=ao_capture.id||(ao_experiment.reported&bit)!=bit;
     ao_experiment.reported|=bit;
@@ -145,11 +145,11 @@ static void ao_exp_precision(GLuint texture){
         api->Log("TOC AO precision result texture=%u %dx%d format=0x%x requested=%d owned=%d status=%s",
             texture,width,height,(unsigned)format,want,ao_precision.texture==texture,status);
 }
-enum { AO_QUALITY_NONE,AO_QUALITY_NORMAL,AO_QUALITY_BLUR,AO_QUALITY_COMPOSITE };
+enum { AO_QUALITY_NONE,AO_QUALITY_BLUR,AO_QUALITY_COMPOSITE };
 static int ao_experiment_draw(DK2ML_Regs *r){
     ao_experiment.quality_pass=AO_QUALITY_NONE;
     ao_experiment.quality_program=0;
-    if(!(ao_experiment.mode&(AO_BYPASS_SSAO|AO_HIGH_PRECISION|AO_PIXEL_BLUR|AO_PIXEL_COMPOSITE|AO_WIDE_NORMAL))&&!ao_precision.texture)
+    if(!(ao_experiment.mode&(AO_BYPASS_SSAO|AO_HIGH_PRECISION|AO_PIXEL_BLUR|AO_PIXEL_COMPOSITE))&&!ao_precision.texture)
         return DK2ML_CALL_ORIGINAL;
     if(!r->stack||!wglGetCurrentContext())return DK2ML_CALL_ORIGINAL;
     uintptr_t caller=fog_rva(r->stack[0]);
@@ -168,7 +168,7 @@ static int ao_experiment_draw(DK2ML_Regs *r){
                 ao_experiment.depth=output;
                 ao_exp_precision(output);
             }
-        }else if((ao_experiment.mode&(AO_BYPASS_SSAO|AO_PIXEL_BLUR|AO_PIXEL_COMPOSITE|AO_WIDE_NORMAL))&&ao_experiment.depth&&
+        }else if((ao_experiment.mode&(AO_BYPASS_SSAO|AO_PIXEL_BLUR|AO_PIXEL_COMPOSITE))&&ao_experiment.depth&&
             fog_get_uniform_location(program,"depthRange")>=0&&
             fog_get_uniform_location(program,"samples[0]")>=0&&
             fog_get_uniform_location(program,"strength")>=0&&
@@ -176,7 +176,6 @@ static int ao_experiment_draw(DK2ML_Regs *r){
             GLuint output=ao_exp_output(fb);
             if(output&&output!=ao_experiment.depth){
                 ao_experiment.ao_result=output;
-                if(ao_experiment.mode&AO_WIDE_NORMAL){ao_experiment.quality_pass=AO_QUALITY_NORMAL;ao_experiment.quality_program=program;}
             }
         }
     }
@@ -212,11 +211,10 @@ static void ao_experiment_end(void){
     if(ao_experiment.mode&AO_BYPASS_SSAO)expected|=AO_SEEN_COMPOSITE;
     if(ao_experiment.mode&AO_PIXEL_BLUR)expected|=AO_SEEN_PIXEL_BLUR;
     if((ao_experiment.mode&AO_PIXEL_COMPOSITE)&&!(ao_experiment.mode&AO_BYPASS_SSAO))expected|=AO_SEEN_PIXEL_COMPOSITE;
-    if(ao_experiment.mode&AO_WIDE_NORMAL)expected|=AO_SEEN_WIDE_NORMAL;
     if(ao_experiment.mode&AO_FOG_ANALYTIC)expected|=AO_SEEN_ANALYTIC_FOG;
     unsigned missing=expected&~ao_experiment.seen;
     if(missing&&ao_exp_report(missing))
-        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 pixel-blur=32 pixel-composite=64 wide-normal=128 analytic-fog=256)",missing);
+        api->Log("TOC AO experiment expected pass not observed: mask=0x%x (depth=1 composite=2 pixel-blur=32 pixel-composite=64 analytic-fog=256)",missing);
     if(ao_capture.id)
         api->Log("TOC AO %ld replacement summary blur=%u composite=%u mode=0x%lx seen=0x%x",
             ao_capture.id,ao_experiment.blur_replacements,ao_experiment.composite_replacements,
