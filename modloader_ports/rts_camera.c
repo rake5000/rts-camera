@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_115?v115:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.56", "Rake5000", "", 115);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.57-dev", "Rake5000", "", 115);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -51,7 +51,7 @@ static HWND hooked_window;
 static WNDPROC original_proc;
 static POINT last_pointer;
 static MouseDragFilter drag_filter;
-static bool smooth_mouse_pan=true,drag_settling;
+static bool smooth_mouse_pan=true,smooth_replay_camera=true,drag_settling;
 static float drag_settle_elapsed;
 static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
 static float pitch,tilt_offset,initial_yaw,initial_tilt_offset,camera_fov;
@@ -127,8 +127,8 @@ static bool input_allowed(HWND window){
         !read_at(gui+(camera_113?0xf8:0xf0),&base,8)||top!=base))return false;
     return true;
 }
-static bool replay_camera_active(void){
-    return api&&api->IsReplaying&&api->IsReplaying();
+static bool smooth_replay_active(void){
+    return smooth_replay_camera&&api&&api->IsReplaying&&api->IsReplaying();
 }
 static void reset_replay_velocity(void){
     replay_zoom_velocity=replay_yaw_velocity=replay_pitch_velocity=0;
@@ -220,7 +220,7 @@ static void toggle_view_angle(void){
     release_drag();
     contact_pan=false;
     pan_velocity_x=pan_velocity_z=0;
-    start_turn(rts_wrap(heading-yaw),replay_camera_active()?1.5f:0.35f,true,0);
+    start_turn(rts_wrap(heading-yaw),smooth_replay_active()?1.5f:0.35f,true,0);
     returning_to_free=!locked_view;
 }
 static bool ground_at(HWND window,float x,float y,float hit[2]){
@@ -290,7 +290,7 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
     if(key_up&&wp<256&&swallowed[wp]){swallowed[wp]=false;return 0;}
     if(key_down&&wp<256&&swallowed[wp])return 0;
     if(message==WM_MBUTTONUP&&swallowed_middle){
-        bool settle=panning&&(smooth_mouse_pan||replay_camera_active());swallowed_middle=false;release_drag();
+        bool settle=panning&&(smooth_mouse_pan||smooth_replay_active());swallowed_middle=false;release_drag();
         drag_settling=settle;drag_settle_elapsed=0;return 0;
     }
     if(key_up&&(wp==VK_MENU||wp==VK_LMENU||wp==VK_RMENU)&&rotating)release_drag();
@@ -334,7 +334,7 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
                 turn_duration=0;
                 rts_drag_target(&target_yaw,&tilt_offset,zoom,(float)(x-last_pointer.x),(float)(y-last_pointer.y));
             }
-            else if(!smooth_mouse_pan&&!replay_camera_active()) {
+            else if(!smooth_mouse_pan&&!smooth_replay_active()) {
                 float hit[2];if(ground_at(window,x,y,hit)){
                     anchor_x+=drag_ground[0]-hit[0];anchor_z+=drag_ground[1]-hit[1];
                 }
@@ -345,7 +345,7 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             cancel_contact_framing();
             release_drag();pan_velocity_x=pan_velocity_z=0;
             target_yaw=initial_yaw;tilt_offset=initial_tilt_offset;
-            start_turn(rts_wrap(target_yaw-yaw),replay_camera_active()?2.0f:1.0f,true,0);
+            start_turn(rts_wrap(target_yaw-yaw),smooth_replay_active()?2.0f:1.0f,true,0);
             swallowed[wp]=true;return 0;
         }
         if(!locked_view&&key_down&&(wp=='Q'||wp=='E')&&!alt&&!control&&
@@ -355,15 +355,11 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             float step=wp=='Q'?-45.0f:45.0f;
             float remaining=turn_duration>0?turn_remaining:rts_wrap(target_yaw-yaw);
             float delta=remaining+step;
-            bool replay=replay_camera_active();
+            bool replay=smooth_replay_active();
             float incoming_speed=turn_duration>0&&(replay||turn_speed*delta>0)?turn_speed:0;
             bool quick=(GetKeyState(VK_SHIFT)&0x8000)!=0;
-            float base_duration=replay?(quick?1.4f:2.1f):(quick?0.45f:0.75f);
-            float duration=base_duration*sqrtf(fmaxf(0.16f,fabsf(delta)/45.0f));
-            if(!replay&&turn_duration>0&&!resetting_tilt&&turn_delta*step>0)
-                duration=rts_boosted_turn_duration(delta,incoming_speed,base_duration);
-            else if(incoming_speed*delta>0)
-                duration=fminf(duration,1.5f*fabsf(delta/incoming_speed));
+            bool extend=turn_duration>0&&!resetting_tilt&&turn_delta*step>0;
+            float duration=rts_key_turn_duration(delta,incoming_speed,replay,quick,extend);
             target_yaw=rts_wrap(yaw+delta);
             start_turn(delta,duration,turn_duration>0&&resetting_tilt,incoming_speed);
             swallowed[wp]=true;return 0;
@@ -397,7 +393,7 @@ static bool camera_prepare(void *object){
     LARGE_INTEGER now;QueryPerformanceCounter(&now);
     float elapsed=frequency.QuadPart?fminf(0.05f,fmaxf(0,(float)((double)(now.QuadPart-last_counter.QuadPart)/frequency.QuadPart))):0;
     last_counter=now;
-    const bool replay=replay_camera_active();
+    const bool replay=smooth_replay_active();
     enforce_free_zoom();
     if(!replay)reset_replay_velocity();
     if(!replay&&!smooth_mouse_pan)drag_settling=false;
@@ -665,6 +661,17 @@ static void mouse_pan_changed(const DK2ML_Option *option,void *user){
     (void)option;(void)user;release_drag();
     if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"SmoothMousePan",smooth_mouse_pan?L"1":L"0",settings_path);
 }
+static void replay_smoothing_changed(const DK2ML_Option *option,void *user){
+    (void)option;(void)user;
+    if(api&&api->IsReplaying&&api->IsReplaying()){
+        release_drag();
+        reset_replay_velocity();
+        pan_velocity_x=pan_velocity_z=0;
+        // Changing profiles must not jump along a partially completed contact pan.
+        contact_pan=contact_framing=false;
+    }
+    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"SmoothReplayCamera",smooth_replay_camera?L"1":L"0",settings_path);
+}
 static void free_zoom_changed(const DK2ML_Option *option,void *user){
     (void)option;
     normalize_free_zoom_limits(user==&free_zoom_min);
@@ -714,6 +721,7 @@ static void draw_camera_settings(void) {
             free_zoom_changed(NULL,&free_zoom_max);
     }else imgui_text("Free-camera zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
     if(imgui_checkbox("Smooth mouse-drag panning",&smooth_mouse_pan))mouse_pan_changed(NULL,NULL);
+    if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
     if(imgui_checkbox("Trooper status icons at feet",&status_at_feet))status_position_changed(NULL,NULL);
     if (imgui_checkbox("Keep icons upright", &keep_icons_upright))
@@ -837,16 +845,25 @@ static bool install_upright_icons(void) {
         hook_named("BatchGoCodeIcon", native_rva(0x16d6b0,0x178240,0x178370,0x16cdc0,0x181cd0), letter_batch_pre, letter_batch_post) &&
         hook_named("RenderObject2D::UpdateRenderData", native_rva(0x1acc30,0x1b9770,0x1b9e50,0x1aed80,0x1c8310), letter_quad_pre, letter_quad_post);
 }
-static bool register_mouse_pan(void){
+static bool register_camera_smoothing(void){
     smooth_mouse_pan=GetPrivateProfileIntW(L"Camera",L"SmoothMousePan",1,settings_path)!=0;
+    smooth_replay_camera=GetPrivateProfileIntW(L"Camera",L"SmoothReplayCamera",1,settings_path)!=0;
     DK2ML_Option mouse={0};
     mouse.structSize=sizeof mouse;
     mouse.type=DK2ML_OPTION_BOOL;
     mouse.label="Smooth mouse-drag panning";
-    mouse.tooltip="Filter mouse jitter during regular play. Replays always use stronger smoothing for camera movement.";
+    mouse.tooltip="Filter mouse jitter during regular play and replays when Smooth replay camera is disabled.";
     mouse.value=&smooth_mouse_pan;
     mouse.onChange=mouse_pan_changed;
-    return api->AddOption(&mouse)==DK2ML_OK;
+    if(api->AddOption(&mouse)!=DK2ML_OK)return false;
+    DK2ML_Option replay={0};
+    replay.structSize=sizeof replay;
+    replay.type=DK2ML_OPTION_BOOL;
+    replay.label="Smooth replay camera";
+    replay.tooltip="Use slower, smoother camera movement during replays. Disable to use normal gameplay camera responsiveness.";
+    replay.value=&smooth_replay_camera;
+    replay.onChange=replay_smoothing_changed;
+    return api->AddOption(&replay)==DK2ML_OK;
 }
 static void camera_key_changed(const DK2ML_Option *option,void *user){
     (void)option;(void)user;
@@ -1013,7 +1030,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         configure(loader, "Enable RTS camera controls", "Smooth RTS camera with Q/E turns, Alt+middle orbit and Shift precision panning.") ||
         !register_camera_key() ||
         !register_free_zoom() ||
-        !register_mouse_pan() ||
+        !register_camera_smoothing() ||
         !install_window_bridge() ||
         !install_upright_icons() ||
         !hook_named("Camera::SetProjectionPerspective",native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1b80c0),projection_pre,NULL) ||

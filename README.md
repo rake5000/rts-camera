@@ -2,6 +2,8 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
+Version 1.0.57-dev builds on 1.0.56 and adds a persistent **Smooth replay camera** checkbox (enabled by default) in Modloader and shared mission settings. Disable it for normal gameplay camera responsiveness in replays, including the independent mouse-drag preference. Repeated same-direction Q/E presses now accelerate turns in smooth replays as well; single-press and Shift timings are unchanged. Local validation pending.
+
 Version 1.0.56 targets Door Kickers 2 1.15 (Steam build 27417332) with Modloader API 3. It includes configurable zoom limits, adaptive camera framing, replay smoothing, corrected shadows, ambient occlusion and fog rendering, and the selection-ring, status-icon, upright-waypoint and deployment-portrait adjustments. The 1.0.55-dev candidate passed local regression, offline initialization and all seven reported in-game checks, including icon alignment and all AA modes. The 1.0.56 release retains the validated production implementation after removal of temporary diagnostics. The current game version is the development target; existing exact-build mappings for older versions are retained without a legacy-version maintenance requirement. The SDK header retains its MIT notice in enemy_autopause/sdk/LICENSE.
 
 ## Building

@@ -104,6 +104,14 @@ static inline float rts_boosted_turn_duration(float delta,float initial_speed,fl
     float slope=2*peak-speed+2*sqrtf(peak*(peak-speed));
     return 6*fabsf(delta)/(slope+3*speed);
 }
+// The same repeated-key acceleration policy applies to both camera profiles.
+static inline float rts_key_turn_duration(float delta,float incoming_speed,bool replay,bool quick,bool extend){
+    float base=replay?(quick?1.4f:2.1f):(quick?0.45f:0.75f);
+    if(extend)return rts_boosted_turn_duration(delta,incoming_speed,base);
+    float duration=base*sqrtf(fmaxf(0.16f,fabsf(delta)/45.0f));
+    if(incoming_speed*delta>0)duration=fminf(duration,1.5f*fabsf(delta/incoming_speed));
+    return duration;
+}
 static inline float rts_clamp_pitch(float pitch){return fminf(-25,fmaxf(-90,pitch));}
 // Adopt the rendered native eye and backward view axis without changing framing.
 static inline bool rts_adopt_pose(const float eye[3],const float back[3],float fallback_yaw,

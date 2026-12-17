@@ -248,19 +248,28 @@ int main(void){
         last=travel;
     }
     assert(near(rts_wrap(170+first+last),-100)&&near(speed,0));
-    // A same-direction extension reaches the chosen peak in either mode.
-    for(int mode=0;mode<2;++mode){
-        float base=mode?0.45f:0.75f;
-        float prefix=rts_turn_travel(45,base,0,0.5f,&incoming);
-        float distance=90-prefix;
-        float duration=rts_boosted_turn_duration(distance,incoming,base);
-        float peak=0;
-        for(int frame=0;frame<=1000;++frame){
-            rts_turn_travel(distance,duration,incoming,frame/1000.0f,&speed);
-            assert(speed>=0);
-            peak=fmaxf(peak,speed);
+    // Both profiles retain their single-press timing and use the same
+    // continuous, twice-single-turn peak speed on same-direction extensions.
+    const float bases[2][2]={{0.75f,0.45f},{2.1f,1.4f}};
+    for(int replay=0;replay<2;++replay)for(int quick=0;quick<2;++quick){
+        float base=bases[replay][quick];
+        assert(near(rts_key_turn_duration(45,0,replay,quick,false),base));
+        assert(near(rts_key_turn_duration(-45,0,replay,quick,false),base));
+        for(int direction=-1;direction<=1;direction+=2){
+            float prefix=rts_turn_travel(direction*45,base,0,0.5f,&incoming);
+            float distance=direction*90-prefix;
+            float duration=rts_key_turn_duration(distance,incoming,replay,quick,true);
+            assert(duration<rts_key_turn_duration(distance,incoming,replay,quick,false));
+            assert(near(rts_turn_travel(distance,duration,incoming,0,&speed),0)&&near(speed,incoming));
+            float peak=0,last=0;
+            for(int frame=0;frame<=1000;++frame){
+                float travel=rts_turn_travel(distance,duration,incoming,frame/1000.0f,&speed);
+                assert(direction*speed>=0&&direction*(travel-last)>=-0.003f);
+                last=travel;peak=fmaxf(peak,fabsf(speed));
+            }
+            assert(near(peak,2.0f*1.875f*45/base)&&near(speed,0)&&near(prefix+last,direction*90));
+            assert(near(rts_key_turn_duration(-direction*45,incoming,replay,quick,false),base));
         }
-        assert(near(peak,2.0f*1.875f*45/base)&&near(speed,0));
     }
     return 0;
 }
