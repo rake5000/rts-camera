@@ -168,3 +168,7 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 ## 1.0.56-dev release candidate
 
 - 1.0.55-dev user reported seven of seven PASS: deployment portrait alignment and click targets, upright waypoint actions, directional indicators, trooper status at feet, go-codes/rings, rendering across all three AA modes. Local Codex reported all six regression programs and offline initialization across five builds passed. Remove only temporary diagnostics, captures, comparison controls and obsolete 114-B tracing hooks; preserve all production hooks and exact shader sources, owned texture restoration when handing camera back, and useful one-time logs. Verify local build, six regression programs, offline initialization and brief in-game smoke test; no CI, no promotion until accepted.
+
+## 1.0.56 release promotion
+
+The maintainer approved promotion of 1.0.56-dev (`3994288cebb4b96f8f71b9c604fcd1f090d63a15`). Reuse the documented 1.0.55-dev validation; the candidate removes temporary diagnostics while preserving the validated production implementation. Release changes are limited to manifest version and documentation/Workshop metadata. The main-only license commit (`5722aa944023fec58a947f1bee35d9bdd5f2e67f`) is retained as a second parent; its license content is already present in the candidate. No build, test execution, deployment or CI run was initiated during promotion. The final stable artifact has not been separately validated here.
