@@ -178,3 +178,7 @@ The maintainer approved promotion of 1.0.56-dev (`3994288cebb4b96f8f71b9c604fcd1
 - Default Smooth replay camera on, stored in Camera/SmoothReplayCamera. Both settings menus use the same value and callback. Off selects the existing regular camera profile for replay pan, zoom, rotation, tilt, mouse drag, view transitions, reset and contact framing. Ordinary gameplay is unaffected.
 - Preserve the existing one-press timing, Shift timing, opposite-direction retargeting and tilt-reset behavior; enable the same-direction repeated Q/E acceleration in both profiles. Shared math tests cover both directions and both speed choices per profile, the original single-turn times, faster extensions, incoming speed continuity and exact final angle.
 - In game check default-on replay feel, repeat Q/E and Shift+Q/E, off profile responsiveness (including mouse-drag smoothing on/off), toggling during replay, persistence across restart and unchanged normal gameplay. No new native bindings or rendering changes. Local build and tests pending.
+
+## 1.0.58-dev rotation boost
+
+- Increase the shared same-direction repeated Q/E peak-speed multiplier from 2x to 3x in both regular and smooth replay profiles, including Shift+Q/E. Retain the single-turn timings, velocity continuity, final angle and opposite-direction retargeting. The existing math regression now expects the 3x peak across both profiles, both directions and both speed choices. Local build and tests pending; compare repeated presses in both profiles in game.
