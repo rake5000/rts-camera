@@ -182,3 +182,7 @@ The maintainer approved promotion of 1.0.56-dev (`3994288cebb4b96f8f71b9c604fcd1
 ## 1.0.58-dev rotation boost
 
 - Increase the shared same-direction repeated Q/E peak-speed multiplier from 2x to 3x in both regular and smooth replay profiles, including Shift+Q/E. Retain the single-turn timings, velocity continuity, final angle and opposite-direction retargeting. The existing math regression now expects the 3x peak across both profiles, both directions and both speed choices. Local build and tests pending; compare repeated presses in both profiles in game.
+
+## 1.0.59-dev rotation boost refinement
+
+- User reported the 3x repeated-turn peak speed was too fast in game. Reduce the shared multiplier to 2.5x for both camera profiles, including Shift+Q/E. Single-turn timings, velocity continuity and final angles remain unchanged. Update the existing math regression expectation to 2.5x; local build and tests pending.

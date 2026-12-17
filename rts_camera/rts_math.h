@@ -96,7 +96,7 @@ static inline float rts_turn_travel(float delta,float duration,float initial_spe
 static inline float rts_boosted_turn_duration(float delta,float initial_speed,float base_duration){
     // The single-turn quintic peaks at 1.875 times its average speed.
     float speed=fabsf(initial_speed);
-    float peak=fmaxf(speed,3.0f*1.875f*45.0f/base_duration);
+    float peak=fmaxf(speed,2.5f*1.875f*45.0f/base_duration);
     if(speed==0)return 1.875f*fabsf(delta)/peak;
 
     // For the retargeted cubic, v(t) = (1-t)*(speed + slope*t).
