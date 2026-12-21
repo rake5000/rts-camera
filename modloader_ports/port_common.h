@@ -14,7 +14,7 @@ static bool supported_image(void) {
     // initialization validator can perform these same checks.
     return api->GetFieldOffset("GameClient", "m_camera") == (camera_113?0x107294:0x107274) &&
         api->GetFieldOffset("GameClient", "m_state") == 0x7e208 &&
-        (uintptr_t)api->ResolveSymbol("GameClient::UpdateCamera") == image + native_rva(0x187f70,0x1920e0,0x1924d0,0x187f60,0x19ed10);
+        (uintptr_t)api->ResolveSymbol("GameClient::UpdateCamera") == image + native_rva(0x187f70,0x1920e0,0x1924d0,0x187f60,0x19eea0);
 }
 static void settings_changed(const DK2ML_Option *option, void *user) {
     (void)option; (void)user;

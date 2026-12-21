@@ -93,9 +93,9 @@ static bool render_symbol_in_image(uintptr_t addr,bool executable){
     return !executable||(m.Protect&(PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY));
 }
 static bool install_render_camera(void){
-    // Exact 114-B and 115 profiles retain the paired renderer correction.
+    // Exact 114-B and 116 profiles retain the paired renderer correction.
     // Other historical builds retain adaptive projection.
-    if(!(camera_114b||camera_115))return true;
+    if(!(camera_114b||camera_116))return true;
     uintptr_t shadow=(uintptr_t)api->ResolveSymbol("?GetShadowMapCameraParams@GameRenderer@@AEBAXAEBVCamera@@AEAV2@AEAVMatrix@@@Z");
     uintptr_t cull=(uintptr_t)api->ResolveSymbol("?BuildRenderLists@GameRenderer@@AEAAXHHH_N@Z");
     render_ortho=(ortho_projection_fn)api->ResolveSymbol("?SetProjectionOrtho@Camera@@QEAAXMMMMMM@Z");
@@ -122,22 +122,22 @@ static bool install_render_camera(void){
         api->Log("Tactical Orbit Camera: shadow/culling bindings unavailable; retaining adaptive projection only.");
         return true;
     }
-    if(camera_115){
-        // Complete CALL rel32 instructions from the 115 research. Both
+    if(camera_116){
+        // Complete CALL rel32 instructions from the 116 research. Both
         // render-list paths must target the same scoped pre/post hook.
         static const unsigned char lists1[]={0xe8,0xd7,0x40,0xff,0xff};
         static const unsigned char lists2[]={0xe8,0xa4,0x40,0xff,0xff};
-        static const unsigned char ortho[]={0xe8,0xf6,0x28,0x04,0x00};
+        static const unsigned char ortho[]={0xe8,0xa6,0x2b,0x04,0x00};
         unsigned char actual[5];
-        if(shadow!=image+0x175120||cull!=image+0x14c190||
-           (uintptr_t)render_ortho!=image+0x1b8020||render_directional_light!=image+0x10bf7c0||
+        if(shadow!=image+0x175350||cull!=image+0x14c3f0||
+           (uintptr_t)render_ortho!=image+0x1b8500||render_directional_light!=image+0x10c5300||
            camera_size!=376||renderer_size!=117376||renderer_camera_off!=0x528||
            renderer_viewport_off!=0x6a0||renderer_map_off!=0x230||renderer_map_width_off!=0||
            renderer_map_height_off!=4||renderer_map_depth_off!=8||light_forward_off!=144||
-           !read_at(image+0x1580b4,actual,sizeof actual)||memcmp(actual,lists1,sizeof actual)||
-           !read_at(image+0x1580e7,actual,sizeof actual)||memcmp(actual,lists2,sizeof actual)||
-           !read_at(image+0x175725,actual,sizeof actual)||memcmp(actual,ortho,sizeof actual)){
-            api->Log("Tactical Orbit Camera: 115 shadow/culling contract unavailable; retaining adaptive projection only.");return true;
+           !read_at(image+0x158314,actual,sizeof actual)||memcmp(actual,lists1,sizeof actual)||
+           !read_at(image+0x158347,actual,sizeof actual)||memcmp(actual,lists2,sizeof actual)||
+           !read_at(image+0x175955,actual,sizeof actual)||memcmp(actual,ortho,sizeof actual)){
+            api->Log("Tactical Orbit Camera: 116 shadow/culling contract unavailable; retaining adaptive projection only.");return true;
         }
     }
     render_camera_size=camera_size;
@@ -147,7 +147,7 @@ static bool install_render_camera(void){
         api->Log("Tactical Orbit Camera: shadow/culling hook registration failed.");return false;
     }
     api->Log("Tactical Orbit Camera: adaptive shadow/culling ready (%s); Camera size=%u, renderer camera=%d, viewport=%d, map=%d, shadow RVA=%llx, cull RVA=%llx.",
-        camera_115?"115":"114-B",camera_size,renderer_camera_off,renderer_viewport_off,renderer_map_off,
+        camera_116?"116":"114-B",camera_size,renderer_camera_off,renderer_viewport_off,renderer_map_off,
         (unsigned long long)(shadow-image),(unsigned long long)(cull-image));
     return true;
 }

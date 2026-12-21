@@ -1,8 +1,8 @@
 #ifndef DK2_TOC_AO_EXPERIMENTS_H
 #define DK2_TOC_AO_EXPERIMENTS_H
 // Included after the production GL bindings and shader registry helpers.
-// 115 trace (1.0.40-dev): linearize and SSAO caller 0x1c20bc,
-// bilateral blur/composite/height fog caller 0x1c4f36. Shader names and
+// 116 trace (1.0.40-dev): linearize and SSAO caller 0x1c259c,
+// bilateral blur/composite/height fog caller 0x1c5416. Shader names and
 // the actual texture chain distinguish draws sharing these callsites.
 static _Thread_local struct {
     HGLRC context;
@@ -159,14 +159,14 @@ static void ao_experiment_draw(DK2ML_Regs *r){
         return;
     if(!r->stack||!wglGetCurrentContext())return;
     uintptr_t caller=fog_rva(r->stack[0]);
-    if(caller!=0x1c20bcu&&caller!=0x1c4f36u)return;
+    if(caller!=0x1c259cu&&caller!=0x1c5416u)return;
     GLint current=0,fb=0;glGetIntegerv(0x8b8d,&current);glGetIntegerv(0x8ca6,&fb);
     if(current<=0)return;
     GLuint program=(GLuint)current;
     int handle=ao_shader_handle(program);
     if(handle<0){ao_snapshot_programs();handle=ao_shader_handle(program);}
     const char *frag=handle>=0?ao_paths[handle].fragment:"";
-    if(caller==0x1c20bcu&&fb>0){
+    if(caller==0x1c259cu&&fb>0){
         if(ao_path_is(frag,"linearize_depth.frag")&&
             fog_get_uniform_location(program,"zLinearConversion")>=0){
             GLuint output=ao_exp_output(fb);
@@ -186,7 +186,7 @@ static void ao_experiment_draw(DK2ML_Regs *r){
         }
     }
     if(ao_experiment.correct&&ao_experiment.ao_result&&
-        caller==0x1c4f36u&&fb>0&&ao_path_is(frag,"ssao_blur.frag")&&
+        caller==0x1c5416u&&fb>0&&ao_path_is(frag,"ssao_blur.frag")&&
         ao_exp_input(program,"inTex0")==ao_experiment.ao_result&&
         ao_exp_input(program,"inTex1")==ao_experiment.depth){
         GLuint output=ao_exp_output(fb);

@@ -53,7 +53,7 @@ static bool ap_ready(void){
 }
 static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
     if(!ao_experiment.correct||!r->stack||
-       fog_rva(r->stack[0])!=0x1c1ce2u||arrays||
+       fog_rva(r->stack[0])!=0x1c21c2u||arrays||
        DK2ML_Arg(r,0)!=GL_TRIANGLES||DK2ML_Arg(r,1)!=6||DK2ML_Arg(r,2)!=GL_UNSIGNED_SHORT||
        glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST))return false;
     // The verified top face is a depth-independent replacement of bit 40

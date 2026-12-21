@@ -1,10 +1,10 @@
 #ifndef DK2_TOC_AO_TRACE_H
 #define DK2_TOC_AO_TRACE_H
 #include "../rts_camera/ao_trace_contract.h"
-// Validated 115 rendering corrections. Native shader manager and draw
+// Validated 116 rendering corrections. Native shader manager and draw
 // contracts identify the original passes; no frame capture or readback.
 enum { AO_SHADER_CAP=4096, AO_PATH_CAP=160 };
-static uintptr_t ao_shader_manager_global,ao_request_manager_115;
+static uintptr_t ao_shader_manager_global,ao_request_manager_116;
 static struct {char vertex[AO_PATH_CAP],fragment[AO_PATH_CAP];} ao_paths[AO_SHADER_CAP];
 static bool ao_ready;
 static _Thread_local struct {
@@ -48,7 +48,7 @@ static void ao_shader_post(DK2ML_Regs *r,void *u){
     ao_read_path((uintptr_t)r->scratch[1],ao_paths[handle].vertex);
     ao_read_path((uintptr_t)r->scratch[2],ao_paths[handle].fragment);
 }
-// 115 RequestShader receives the manager in RCX. Its verified table/count
+// 116 RequestShader receives the manager in RCX. Its verified table/count
 // offsets survive, but the old RIP-relative global lookup does not.
 static void ao_shader115_post(DK2ML_Regs *r,void *u){
     uintptr_t manager=(uintptr_t)r->scratch[0],table=0,obj=0;
@@ -57,8 +57,8 @@ static void ao_shader115_post(DK2ML_Regs *r,void *u){
        !read_at(manager+0x20048,&count,sizeof count)||handle>=AO_SHADER_CAP||handle>=count||
        !read_at(table+(uintptr_t)handle*sizeof obj,&obj,sizeof obj)||!obj||
        !read_at(obj,&program,sizeof program)||!program)return;
-    if(ao_request_manager_115!=manager){
-        memset(ao_paths,0,sizeof ao_paths);ao_request_manager_115=manager;
+    if(ao_request_manager_116!=manager){
+        memset(ao_paths,0,sizeof ao_paths);ao_request_manager_116=manager;
     }
     ao_shader_post(r,u);
 }
@@ -120,25 +120,25 @@ static void *ao115_gl_target(uintptr_t call_rva,uintptr_t slot,const char *name)
     return target;
 }
 static void install_ao_rendering(void){
-    if(!camera_115||!render_camera_size)return;
+    if(!camera_116||!render_camera_size)return;
     uintptr_t game=(uintptr_t)api->ResolveSymbol("GameRenderer::RenderGame");
     uintptr_t request=(uintptr_t)api->ResolveSymbol("CShaderManager::RequestShader");
     static const unsigned char table_code[]={0x3b,0x82,0x48,0,0x02,0,0x7d,0x10,0x48,0x8b,0xc8,0x48,0x8b,0x82,0x40,0,0x02,0,0x48,0x8d,0x14,0xc8,0xeb,0x07,0x48,0x8b,0x92,0x40,0,0x02,0};
     unsigned char actual[sizeof table_code];
     // Exact symbol RVAs and table layout; do not compare a shared hook's
     // entry bytes after another plugin has installed its detour.
-    if(game!=image+0x157700||request!=image+0x1cb680||
+    if(game!=image+0x157960||request!=image+0x1cbb60||
        !render_symbol_in_image(game,true)||!render_symbol_in_image(request,true)||
-       !read_at(image+0x15a718,actual,sizeof actual)||memcmp(actual,table_code,sizeof actual)){
-        api->Log("TOC AO rendering corrections unavailable on 115: game/shader registry contract");return;
+       !read_at(image+0x15a948,actual,sizeof actual)||memcmp(actual,table_code,sizeof actual)){
+        api->Log("TOC AO rendering corrections unavailable on 116: game/shader registry contract");return;
     }
-    void *elements=ao115_gl_target(0x185661,0x768778,"glDrawElements");
-    void *arrays=ao115_gl_target(0x18566e,0x768780,"glDrawArrays");
-    if(!elements||!arrays||elements!=ao115_gl_target(0x16e1eb,0x768778,"glDrawElements")||
-       arrays!=ao115_gl_target(0x16e1f8,0x768780,"glDrawArrays")){
-        api->Log("TOC AO rendering corrections unavailable on 115: GL import contract");return;
+    void *elements=ao115_gl_target(0x185891,0x76c780,"glDrawElements");
+    void *arrays=ao115_gl_target(0x18589e,0x76c790,"glDrawArrays");
+    if(!elements||!arrays||elements!=ao115_gl_target(0x16e41b,0x76c780,"glDrawElements")||
+       arrays!=ao115_gl_target(0x16e428,0x76c790,"glDrawArrays")){
+        api->Log("TOC AO rendering corrections unavailable on 116: GL import contract");return;
     }
-    ao_shader_manager_global=(uintptr_t)&ao_request_manager_115;
+    ao_shader_manager_global=(uintptr_t)&ao_request_manager_116;
     void *targets[]={(void*)request,(void*)game,elements,arrays};
     DK2ML_PreFn pre[]={ao_shader_pre,ao_game_pre,ao_draw_pre,ao_draw_pre};
     DK2ML_PostFn post[]={ao_shader115_post,ao_game_post,NULL,NULL};
@@ -151,9 +151,9 @@ static void install_ao_rendering(void){
     }
     if(enabled_count!=4){
         for(unsigned i=0;i<enabled_count;i++)api->DisableHook(targets[i]);
-        api->Log("TOC AO rendering corrections unavailable on 115: hook registration created=%u enabled=%u",created,enabled_count);return;
+        api->Log("TOC AO rendering corrections unavailable on 116: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
-    api->Log("TOC AO rendering corrections ready (115): pixel blur/composite, R32F depth and analytical height fog.");
+    api->Log("TOC AO rendering corrections ready (116): pixel blur/composite, R32F depth and analytical height fog.");
 }
 #endif

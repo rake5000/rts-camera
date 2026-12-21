@@ -14,12 +14,12 @@ __declspec(dllexport) const char *AUTHOR="Rake5000";
 __declspec(dllexport) const char *DESCRIPTION="Caps Lock switches cameras; Q/E turn 45 degrees; Alt+middle drag smoothly rotates and tilts; wheel zoom; smooth WASD ground pan; Alt+Home resets orientation.";
 static uintptr_t image;
 // The 1.13 field layout is also used by 1.14 and 1.15; RVAs are build-specific.
-static bool camera_113, camera_114, camera_114b, camera_115;
-static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintptr_t v114b,uintptr_t v115){
-    return camera_115?v115:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
+static bool camera_113, camera_114, camera_114b, camera_116;
+static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintptr_t v114b,uintptr_t v116){
+    return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.59-dev", "Rake5000", "", 115);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.59-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -107,7 +107,7 @@ static bool outside_editor(void){
 }
 static bool context(uintptr_t *client,uintptr_t *map){
     uint32_t phase=0;
-    return outside_editor()&&read_at(image+(native_rva(0xff0ea8,0x105d3f0,0x105d400,0x1039c60,0x10ec2b0)),client,8)&&
+    return outside_editor()&&read_at(image+(native_rva(0xff0ea8,0x105d3f0,0x105d400,0x1039c60,0x10f1df0)),client,8)&&
         read_at(*client+0x7e208,&phase,4)&&phase==8&&
         read_at(*client+0x28,map,8)&&*map;
 }
@@ -120,8 +120,8 @@ static bool input_allowed(HWND window){
     int captures=0;DWORD pid=0;
     if(GetForegroundWindow()!=window||!GetWindowThreadProcessId(window,&pid)||pid!=GetCurrentProcessId()||
         !context(&client,&map)||(camera_113&&api->IsGameMenuOpen())||
-        !read_at(image+(native_rva(0xfe71a8,0x10315c8,0x10315d8,0x100de38,0x10c0478)),&gui,8)||
-        !read_at(image+(native_rva(0xfe7180,0x1030930,0x1030940,0x100d1a0,0x10bf7d0)),&manager,8)||
+        !read_at(image+(native_rva(0xfe71a8,0x10315c8,0x10315d8,0x100de38,0x10c5fb8)),&gui,8)||
+        !read_at(image+(native_rva(0xfe7180,0x1030930,0x1030940,0x100d1a0,0x10c5310)),&manager,8)||
         !read_at(manager+stack_offset+16,&captures,4)||captures<0||captures>99)return false;
     if(captures&&(!read_at(manager+stack_offset+8,&list,8)||!read_at(list+(captures-1)*8,&top,8)||
         !read_at(gui+(camera_113?0xf8:0xf0),&base,8)||top!=base))return false;
@@ -236,14 +236,14 @@ __declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
     contact_to_x=x;contact_to_z=z;contact_elapsed=0;contact_pan=true;contact_framing=false;
     return true;
 }
-/* Optional 114-B/115 interface. Keep the legacy export and smoothing intact.
+/* Optional 114-B/116 interface. Keep the legacy export and smoothing intact.
  * The current rendered perspective supplies the actual viewport scale.
  * Contact framing is a single synchronized pan/zoom, not continuous tracking. */
 __declspec(dllexport) bool DK2RTSCamera_FrameContactMode(float ex,float ey,float ez,
         float sx,float sy,float sz,bool allow_zoom,int mode){
     if(mode<FRAME_MINIMUM||mode>FRAME_ENEMY_FOCUSED)return false;
     FramePoint enemy={ex,ey,ez},spotter={sx,sy,sz};
-    if(!(camera_114b||camera_115)||!enabled||!frame_finite(enemy)||!frame_finite(spotter)||
+    if(!(camera_114b||camera_116)||!enabled||!frame_finite(enemy)||!frame_finite(spotter)||
        !hooked_window||!activate(hooked_window))return false;
     /* Do not interrupt an explicit manual camera gesture or angle transition. */
     if(panning||rotating||drag_settling||turn_duration>0||
@@ -549,7 +549,7 @@ static int window_pre(DK2ML_Regs *regs, void *user) {
 }
 static bool install_window_bridge(void) {
     native_window_proc = (WNDPROC)api->ResolveSymbol("WndProc");
-    if (!native_window_proc || ((camera_114||camera_115) && (uintptr_t)native_window_proc!=image+(camera_115?0x262ea0:camera_114b?0x241270:0x24e2b0))) return false;
+    if (!native_window_proc || ((camera_114||camera_116) && (uintptr_t)native_window_proc!=image+(camera_116?0x2646e0:camera_114b?0x241270:0x24e2b0))) return false;
     original_proc = bridge_forward;
     return api->CreateSafeHook((void *)native_window_proc, window_pre, NULL, NULL) == DK2ML_OK &&
         api->EnableHook((void *)native_window_proc) == DK2ML_OK;
@@ -612,12 +612,12 @@ static void ring_size_changed(const DK2ML_Option *option,void *user) {
 static unsigned ring_texture_kind(uintptr_t object) {
     uintptr_t renderer=0;uint32_t texture=0,ids[3]={0},endpoint=0;
     if(!read_at(object+8,&texture,sizeof(texture))||!texture)return 0;
-    if(read_at(image+(native_rva(0xff0e98,0x105d3e0,0x105d3f0,0x1039c50,0x10ec2a0)),&renderer,sizeof(renderer))&&
+    if(read_at(image+(native_rva(0xff0e98,0x105d3e0,0x105d3f0,0x1039c50,0x10f1de0)),&renderer,sizeof(renderer))&&
         read_at(renderer+(native_rva(0x840,0x888,0x88c,0x88c,0x88c)),ids,sizeof(ids))&&fixed_ring_texture(texture,ids[0],ids[1],ids[2]))return 1;
     // m_selectionTexture[0] is unselected; [1]/[2] selected/highlight.
     // BatchSelectionCircles picks [0] for the ordinary unselected-human pass.
     // MergeActionWaypointFile's defaults/path resource: ignore_path.dds.
-    if(read_at(image+(native_rva(0x1378d48,0x1067418,0x1067438,0x1044a08,0x10f6308)),&endpoint,sizeof(endpoint))&&
+    if(read_at(image+(native_rva(0x1378d48,0x1067418,0x1067438,0x1044a08,0x10fbe28)),&endpoint,sizeof(endpoint))&&
         matching_endpoint_texture(texture,endpoint))return 2;
     return 0;
 }
@@ -640,7 +640,7 @@ static void prepare_trooper_status(DK2ML_Regs *regs,uintptr_t object) {
     // Only the native five-entry trooper status row. Cover/LOS directional
     // batches in this same function have separate call sites.
     if(!status_render.valid||!regs->stack||
-        (uintptr_t)regs->stack[0]!=image+(native_rva(0x16a862,0x176db7,0x176ee7,0x16a2d6,0x17f143)))return;
+        (uintptr_t)regs->stack[0]!=image+(native_rva(0x16a862,0x176db7,0x176ee7,0x16a2d6,0x17f373)))return;
     if(status_at_feet) {
         float size[2],origin[3],adjusted[2];
         if(read_at(object+68,size,sizeof(size))&&upright_status_layout(
@@ -752,7 +752,7 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
         return DK2ML_CALL_ORIGINAL;
     }
     prepare_trooper_status(regs,object);
-    bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_115?CAMERA_BUILD_115:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
+    bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_116?CAMERA_BUILD_116:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
     if (enabled && keep_icons_upright && active && (inside_letter_batch || action_glyph) &&
         read_at(object + render_dirty_offset, &dirty, sizeof(dirty)) && dirty) {
         regs->scratch[0] = object;
@@ -799,9 +799,9 @@ static _Thread_local float deployment_scale_probe[3];
 static int deployment_scale_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     if (!enabled || !keep_icons_upright || !active || !regs->stack ||
-        (uintptr_t)regs->stack[0] != image + (native_rva(0x11eed2,0x1265c4,0x126b66,0x11dc5b,0x12efcd))) return DK2ML_CALL_ORIGINAL;
+        (uintptr_t)regs->stack[0] != image + (native_rva(0x11eed2,0x1265c4,0x126b66,0x11dc5b,0x12f1bd))) return DK2ML_CALL_ORIGINAL;
     upright_scale_probe(yaw, deployment_scale_probe);
-    DK2ML_SetArg(regs, camera_115 ? 1 : 2, (uintptr_t)deployment_scale_probe);
+    DK2ML_SetArg(regs, camera_116 ? 1 : 2, (uintptr_t)deployment_scale_probe);
     return DK2ML_CALL_ORIGINAL;
 }
 static bool install_upright_icons(void) {
@@ -833,17 +833,17 @@ static bool install_upright_icons(void) {
     ring.value=&fixed_ring_size;
     ring.onChange=ring_size_changed;
     if(api->AddOption(&ring)!=DK2ML_OK)return false;
-    // 115 checks the direct glyph call bytes in verify_native_image instead.
-    if (!camera_115 && (uintptr_t)api->ResolveSymbol("RenderPaths_BatchActionWaypoints") !=
-        image+native_rva(0x16d9e0,0x178510,0x178640,0x16d130,0x181fa0)) {
+    // 116 checks the direct glyph call bytes in verify_native_image instead.
+    if (!camera_116 && (uintptr_t)api->ResolveSymbol("RenderPaths_BatchActionWaypoints") !=
+        image+native_rva(0x16d9e0,0x178510,0x178640,0x16d130,0x1821d0)) {
         api->Log("Camera binding failed: RenderPaths_BatchActionWaypoints");return false;
     }
     return api->AddOption(&option) == DK2ML_OK &&
-        hook_named(camera_115 ? "Math::ProjectToScreen" : "GameGUI::ConvertMapToGUICoords",
-                   native_rva(0x0fb3a0,0x1091c0,0x1096f0,0xfae70,0x252890), deployment_scale_pre, NULL) &&
-        hook_named("BatchLOSBlockerAndCoverAndROE", native_rva(0x1699c0,0x176150,0x176280,0x169590,0x17e470), status_batch_pre, status_batch_post) &&
-        hook_named("BatchGoCodeIcon", native_rva(0x16d6b0,0x178240,0x178370,0x16cdc0,0x181cd0), letter_batch_pre, letter_batch_post) &&
-        hook_named("RenderObject2D::UpdateRenderData", native_rva(0x1acc30,0x1b9770,0x1b9e50,0x1aed80,0x1c8310), letter_quad_pre, letter_quad_post);
+        hook_named(camera_116 ? "Math::ProjectToScreen" : "GameGUI::ConvertMapToGUICoords",
+                   native_rva(0x0fb3a0,0x1091c0,0x1096f0,0xfae70,0x253220), deployment_scale_pre, NULL) &&
+        hook_named("BatchLOSBlockerAndCoverAndROE", native_rva(0x1699c0,0x176150,0x176280,0x169590,0x17e6a0), status_batch_pre, status_batch_post) &&
+        hook_named("BatchGoCodeIcon", native_rva(0x16d6b0,0x178240,0x178370,0x16cdc0,0x181f00), letter_batch_pre, letter_batch_post) &&
+        hook_named("RenderObject2D::UpdateRenderData", native_rva(0x1acc30,0x1b9770,0x1b9e50,0x1aed80,0x1c87f0), letter_quad_pre, letter_quad_post);
 }
 static bool register_camera_smoothing(void){
     smooth_mouse_pan=GetPrivateProfileIntW(L"Camera",L"SmoothMousePan",1,settings_path)!=0;
@@ -901,18 +901,18 @@ static bool mapped_native_identity(const DK2ML_API *loader,uintptr_t symbol,unsi
         loader->Log("Camera guard failed: mapped PE header");return false;
     }
     unsigned variant=camera_native_variant(nt.FileHeader.TimeDateStamp,nt.OptionalHeader.SizeOfImage);
-    if(!variant||((variant==CAMERA_BUILD_115)!=(version==115))){loader->Log("Camera guard failed: unrecognized %u PE timestamp=%x size=%x",version,
+    if(!variant||((variant==CAMERA_BUILD_116)!=(version==116))){loader->Log("Camera guard failed: unrecognized %u PE timestamp=%x size=%x",version,
         (unsigned)nt.FileHeader.TimeDateStamp,(unsigned)nt.OptionalHeader.SizeOfImage);return false;}
     camera_114b=variant==CAMERA_BUILD_114_B;
     return true;
 }
 // Require exact native contract bytes in the selected mapped EXE.
 static bool verify_native_image(const DK2ML_API *loader){
-    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pRenderer")); if(actual!=(uintptr_t)(image+(camera_115?0x10ec2a0:camera_114b?0x1039c50:0x105d3f0))){loader->Log("Camera guard failed: g_pRenderer actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_115?0x10ec2a0:camera_114b?0x1039c50:0x105d3f0)));return false;} }
-    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGameClient")); if(actual!=(uintptr_t)(image+(camera_115?0x10ec2b0:camera_114b?0x1039c60:0x105d400))){loader->Log("Camera guard failed: g_pGameClient actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_115?0x10ec2b0:camera_114b?0x1039c60:0x105d400)));return false;} }
-    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGameGUI")); if(actual!=(uintptr_t)(image+(camera_115?0x10c0478:camera_114b?0x100de38:0x10315d8))){loader->Log("Camera guard failed: g_pGameGUI actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_115?0x10c0478:camera_114b?0x100de38:0x10315d8)));return false;} }
-    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGUIManager")); if(actual!=(uintptr_t)(image+(camera_115?0x10bf7d0:camera_114b?0x100d1a0:0x1030940))){loader->Log("Camera guard failed: g_pGUIManager actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_115?0x10bf7d0:camera_114b?0x100d1a0:0x1030940)));return false;} }
-    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("WndProc")); if(actual!=(uintptr_t)(image+(camera_115?0x262ea0:camera_114b?0x241270:0x24e2b0))){loader->Log("Camera guard failed: WndProc actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_115?0x262ea0:camera_114b?0x241270:0x24e2b0)));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pRenderer")); if(actual!=(uintptr_t)(image+(camera_116?0x10f1de0:camera_114b?0x1039c50:0x105d3f0))){loader->Log("Camera guard failed: g_pRenderer actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_116?0x10f1de0:camera_114b?0x1039c50:0x105d3f0)));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGameClient")); if(actual!=(uintptr_t)(image+(camera_116?0x10f1df0:camera_114b?0x1039c60:0x105d400))){loader->Log("Camera guard failed: g_pGameClient actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_116?0x10f1df0:camera_114b?0x1039c60:0x105d400)));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGameGUI")); if(actual!=(uintptr_t)(image+(camera_116?0x10c5fb8:camera_114b?0x100de38:0x10315d8))){loader->Log("Camera guard failed: g_pGameGUI actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_116?0x10c5fb8:camera_114b?0x100de38:0x10315d8)));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("g_pGUIManager")); if(actual!=(uintptr_t)(image+(camera_116?0x10c5310:camera_114b?0x100d1a0:0x1030940))){loader->Log("Camera guard failed: g_pGUIManager actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_116?0x10c5310:camera_114b?0x100d1a0:0x1030940)));return false;} }
+    { uintptr_t actual=(uintptr_t)((uintptr_t)loader->ResolveSymbol("WndProc")); if(actual!=(uintptr_t)(image+(camera_116?0x2646e0:camera_114b?0x241270:0x24e2b0))){loader->Log("Camera guard failed: WndProc actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(image+(camera_116?0x2646e0:camera_114b?0x241270:0x24e2b0)));return false;} }
     { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("GameClient","m_state")); if(actual!=(uintptr_t)(0x7e208)){loader->Log("Camera guard failed: GameClient::m_state actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(0x7e208));return false;} }
     { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("Entity_Common","m_origin")); if(actual!=(uintptr_t)(0x6c)){loader->Log("Camera guard failed: Entity_Common::m_origin actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(0x6c));return false;} }
     { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("Camera","m_impulse")); if(actual!=(uintptr_t)(0)){loader->Log("Camera guard failed: Camera::m_impulse actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(0));return false;} }
@@ -926,12 +926,12 @@ static bool verify_native_image(const DK2ML_API *loader){
     { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","right")); if(actual!=(uintptr_t)(48)){loader->Log("Camera guard failed: RenderObject2D::right actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(48));return false;} }
     { uintptr_t actual=(uintptr_t)(loader->GetFieldOffset("RenderObject2D","size")); if(actual!=(uintptr_t)(68)){loader->Log("Camera guard failed: RenderObject2D::size actual=%llx expected=%llx",(unsigned long long)actual,(unsigned long long)(68));return false;} }
     if(!loader->IsReplaying){loader->Log("Camera guard failed: IsReplaying");return false;}
-    if((camera_114b||camera_115) &&
-       ((uintptr_t)loader->ResolveSymbol("ImGui::Checkbox")!=image+(camera_115?0x347bb0:0x313d70) ||
-        (uintptr_t)loader->ResolveSymbol("ImGui::Text")!=image+(camera_115?0x344ec0:0x311160) ||
+    if((camera_114b||camera_116) &&
+       ((uintptr_t)loader->ResolveSymbol("ImGui::Checkbox")!=image+(camera_116?0x34aea0:0x313d70) ||
+        (uintptr_t)loader->ResolveSymbol("ImGui::Text")!=image+(camera_116?0x3481b0:0x311160) ||
         loader->GetFieldOffset("GameClient::sFreelook","bEnabled")!=0 ||
         loader->GetFieldOffset("Camera","m_matProjection")!=180)){
-        loader->Log("Camera guard failed: %s UI or camera layout",camera_115?"115":"114-B");return false;
+        loader->Log("Camera guard failed: %s UI or camera layout",camera_116?"116":"114-B");return false;
     }
     typedef struct {uintptr_t rva;unsigned size;unsigned char bytes[12];} NativeSite;
     static const NativeSite sites_a[]={
@@ -953,13 +953,13 @@ static bool verify_native_image(const DK2ML_API *loader){
         {0x97add,6,{0x89,0x05,0x25,0xcf,0xfa,0x00}},
         {0x9875b,6,{0x8b,0x05,0xa7,0xc2,0xfa,0x00}}
     };
-    static const NativeSite sites_115[]={
-        {0x12efc8,5,{0xe8,0xc3,0x38,0x12,0x00}},
-        {0x17f13e,5,{0xe8,0xcd,0x91,0x04,0x00}},
-        {0x1842fd,5,{0xe8,0x0e,0x40,0x04,0x00}},
+    static const NativeSite sites_116[]={
+        {0x12f1b8,5,{0xe8,0x63,0x40,0x12,0x00}},
+        {0x17f36e,5,{0xe8,0x7d,0x94,0x04,0x00}},
+        {0x18452d,5,{0xe8,0xbe,0x42,0x04,0x00}},
     };
-    const NativeSite *sites=camera_115?sites_115:camera_114b?sites_b:sites_a;
-    unsigned count=camera_115?sizeof(sites_115)/sizeof(*sites):camera_114b?sizeof(sites_b)/sizeof(sites_b[0]):sizeof(sites_a)/sizeof(sites_a[0]);
+    const NativeSite *sites=camera_116?sites_116:camera_114b?sites_b:sites_a;
+    unsigned count=camera_116?sizeof(sites_116)/sizeof(*sites):camera_114b?sizeof(sites_b)/sizeof(sites_b[0]):sizeof(sites_a)/sizeof(sites_a[0]);
     for(unsigned i=0;i<count;++i){
         unsigned char actual[12];
         if(!read_at(image+sites[i].rva,actual,sites[i].size)||
@@ -972,18 +972,18 @@ static bool verify_native_image(const DK2ML_API *loader){
 DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInfo *info) {
     (void)info;
     unsigned version=loader->GetGameVersion();
-    if(version!=112&&version!=113&&version!=114&&version!=115)return 1;
-    camera_115=version==115;
+    if(version!=112&&version!=113&&version!=114&&version!=116)return 1;
+    camera_116=version==116;
     camera_114=version==114;
     camera_113=version>=113;
     camera_114b=false;
     uintptr_t camera_update=(uintptr_t)loader->ResolveSymbol("GameClient::UpdateCamera");
     if(!camera_update)return 1;
-    if((camera_114||camera_115)&&!mapped_native_identity(loader,camera_update,version))return 1;
-    uintptr_t camera_rva=native_rva(0x187f70,0x1920e0,0x1924d0,0x187f60,0x19ed10);
-    if(camera_114||camera_115){
+    if((camera_114||camera_116)&&!mapped_native_identity(loader,camera_update,version))return 1;
+    uintptr_t camera_rva=native_rva(0x187f70,0x1920e0,0x1924d0,0x187f60,0x19eea0);
+    if(camera_114||camera_116){
         if(camera_update!=image+camera_rva||!verify_native_image(loader))return 1;
-        loader->Log("Tactical Orbit Camera exact native build: %s",camera_115?"115":camera_114b?"114-B":"114-A");
+        loader->Log("Tactical Orbit Camera exact native build: %s",camera_116?"116":camera_114b?"114-B":"114-A");
     }else image=camera_update-camera_rva;
     camera_offset=camera_113?0x107294:0x107274;
     viewport_offset=camera_113?0x107584:0x10755c;
@@ -1002,12 +1002,12 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         loader->Log("Camera guard failed: near/far plane offsets %d / %d",near_plane_offset,far_plane_offset);
         return 1;
     }
-    if (editor_slot!=image+(native_rva(0x7e5ee0,0x82f690,0x82f6a0,0x80bf00,0x8be530)) ||
-        (uintptr_t)update_view_matrix!=image+(native_rva(0x19ee70,0x1aa560,0x1aabb0,0x1a0980,0x1b8230)) ||
-        (uintptr_t)set_projection!=image+(native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1b80c0)) ||
-        (uintptr_t)loader->ResolveSymbol("g_pGameClient")!=image+(native_rva(0xff0ea8,0x105d3f0,0x105d400,0x1039c60,0x10ec2b0)) ||
-        (uintptr_t)loader->ResolveSymbol("g_pGameGUI")!=image+(native_rva(0xfe71a8,0x10315c8,0x10315d8,0x100de38,0x10c0478)) ||
-        (uintptr_t)loader->ResolveSymbol("g_pGUIManager")!=image+(native_rva(0xfe7180,0x1030930,0x1030940,0x100d1a0,0x10bf7d0)) ||
+    if (editor_slot!=image+(native_rva(0x7e5ee0,0x82f690,0x82f6a0,0x80bf00,0x8c4070)) ||
+        (uintptr_t)update_view_matrix!=image+(native_rva(0x19ee70,0x1aa560,0x1aabb0,0x1a0980,0x1b8710)) ||
+        (uintptr_t)set_projection!=image+(native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1b85a0)) ||
+        (uintptr_t)loader->ResolveSymbol("g_pGameClient")!=image+(native_rva(0xff0ea8,0x105d3f0,0x105d400,0x1039c60,0x10f1df0)) ||
+        (uintptr_t)loader->ResolveSymbol("g_pGameGUI")!=image+(native_rva(0xfe71a8,0x10315c8,0x10315d8,0x100de38,0x10c5fb8)) ||
+        (uintptr_t)loader->ResolveSymbol("g_pGUIManager")!=image+(native_rva(0xfe7180,0x1030930,0x1030940,0x100d1a0,0x10c5310)) ||
         loader->GetFieldOffset("GameCommon","m_pMap")!=0x28 ||
         loader->GetFieldOffset("GameClient","m_viewport")!=(int)viewport_offset ||
         loader->GetFieldOffset("GameClient","m_freelook")!=(int)freelook_offset ||
@@ -1033,10 +1033,10 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !register_camera_smoothing() ||
         !install_window_bridge() ||
         !install_upright_icons() ||
-        !hook_named("Camera::SetProjectionPerspective",native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1b80c0),projection_pre,NULL) ||
+        !hook_named("Camera::SetProjectionPerspective",native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1b85a0),projection_pre,NULL) ||
         !install_render_camera() ||
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
-        !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40,0x184e00,0x19b5b0), locked_render_pre, NULL) ||
+        !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40,0x184e00,0x19b740), locked_render_pre, NULL) ||
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
     install_fog_coverage();
     install_ao_rendering();

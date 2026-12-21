@@ -8,9 +8,9 @@
 static bool fog_fix_target(bool owned_volume,uintptr_t caller,uint64_t arg1,uint64_t arg2){
     return owned_volume&&caller==0x147bae&&arg1==0&&(uint32_t)arg2==6;
 }
-// 115 final quad is the reference overload; other calls/overloads are excluded.
-static bool fog_fix_target_115(bool owned_volume,uintptr_t caller,uintptr_t quad){
-    return owned_volume&&caller==0x15aec9&&quad!=0;
+// 116 final quad is the reference overload; other calls/overloads are excluded.
+static bool fog_fix_target_116(bool owned_volume,uintptr_t caller,uintptr_t quad){
+    return owned_volume&&caller==0x15b0f9&&quad!=0;
 }
 static bool fog_fix_state_matches(bool depth,bool depth_write,bool stencil,bool blend,
     GLint depth_func,GLint stencil_func,GLint stencil_ref,GLint stencil_mask,
@@ -48,7 +48,7 @@ static void fog_coverage_fallback(const char *reason){
     if(!fog_coverage_fallback_reported){api->Log("TOC FOG coverage retained native quad: %s",reason);fog_coverage_fallback_reported=true;}
 }
 static bool fog_quad_positions(const unsigned char bytes[96],float plane,float hx,float hz){
-    // Exact 114-B and 115 stack construction (115 at 0x15ad26..0x15ad7d):
+    // Exact 114-B and 116 stack construction (116 at 0x15af56..0x15afad):
     // (-X,Y,+Z), (+X,Y,+Z), (+X,Y,-Z), (-X,Y,-Z).
     for(int i=0;i<4;i++){
         float p[3];memcpy(p,bytes+24*i,12);
@@ -66,12 +66,12 @@ static bool fog_write_positions(uintptr_t pos,const float positions[4][3]){
 static int fog_coverage_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=0;
     uintptr_t renderer=fog_coverage_renderer;
-    // 114-B uses DrawBufferObject; 115 submits the stack quad directly to
+    // 114-B uses DrawBufferObject; 116 submits the stack quad directly to
     // the decorated DrawQuad reference overload. The caller identifies the
     // final multiplicative pass, not either FOV-volume stencil submission.
     if(!fog_coverage_ready||!renderer||fog_coverage_save.vertices||!r->stack||!wglGetCurrentContext())return DK2ML_CALL_ORIGINAL;
     uintptr_t caller=fog_rva(r->stack[0]);
-    if(camera_115?!fog_fix_target_115(true,caller,r->rcx):
+    if(camera_116?!fog_fix_target_116(true,caller,r->rcx):
         (!fog_fix_target(true,caller,r->rcx,DK2ML_Arg(r,4))||!r->r8))return DK2ML_CALL_ORIGINAL;
     GLint fb=0,df=0,sf=0,sr=0,sm=0,src=0,dst=0;GLboolean write=GL_TRUE;
     glGetIntegerv(0x8ca6,&fb);
@@ -93,7 +93,7 @@ static int fog_coverage_pre(DK2ML_Regs *r,void *u){
     // and call-site constants 0x76bd30/0x76bd10/0x76bf90.
     unsigned char descriptors[104],vertices[96];uintptr_t pos=0;
     uint32_t count=0,idx=0,size=0,type=0,stride=0;
-    if(camera_115)pos=(uintptr_t)r->rcx;
+    if(camera_116)pos=(uintptr_t)r->rcx;
     else{
         if(!read_at(r->r8,descriptors,sizeof descriptors)){fog_coverage_fallback("attribute list");return DK2ML_CALL_ORIGINAL;}
         memcpy(&count,descriptors,4);memcpy(&pos,descriptors+8,8);
@@ -184,20 +184,20 @@ static void fog_vol_post(DK2ML_Regs *r,void *u){
     (void)u;fog_coverage_renderer=(uintptr_t)r->scratch[0];
 }
 static void install_fog_coverage(void){
-    if(!(camera_114b||camera_115))return;
-    if(camera_115){
+    if(!(camera_114b||camera_116))return;
+    if(camera_116){
         // LEA RCX,[RSP+20] and the complete direct CALL to the reference
         // overload. Exact identity, geometry and GL state still gate use.
-        static const unsigned char expected115[]={0x48,0x8d,0x4c,0x24,0x20,0xe8,0xd7,0x9e,0x06,0x00};
+        static const unsigned char expected115[]={0x48,0x8d,0x4c,0x24,0x20,0xe8,0x87,0xa1,0x06,0x00};
         unsigned char actual[sizeof expected115];
         fog_coverage_ready=renderer_camera_off==0x528&&renderer_map_off==0x230&&
             renderer_map_width_off==0&&renderer_map_height_off==4&&renderer_map_depth_off==8&&
             api->GetTypeSize("Camera")==376&&api->GetTypeSize("GameRenderer")==117376&&
             api->GetTypeSize("Render2D::Quad")==96&&
-            read_at(image+0x15aebf,actual,sizeof actual)&&!memcmp(actual,expected115,sizeof actual)&&
-            hook_named("?RenderVolumetricHumanFOV@GameRenderer@@AEAAXXZ",0x15a6c0,fog_vol_pre,fog_vol_post)&&
-            hook_named("?DrawQuad@Render2D@@YAXAEBUQuad@1@@Z",0x1c4da0,fog_coverage_pre,fog_coverage_post);
-        api->Log("TOC FOG viewport coverage %s (115)",fog_coverage_ready?"ready":"unavailable");
+            read_at(image+0x15b0ef,actual,sizeof actual)&&!memcmp(actual,expected115,sizeof actual)&&
+            hook_named("?RenderVolumetricHumanFOV@GameRenderer@@AEAAXXZ",0x15a8f0,fog_vol_pre,fog_vol_post)&&
+            hook_named("?DrawQuad@Render2D@@YAXAEBUQuad@1@@Z",0x1c5280,fog_coverage_pre,fog_coverage_post);
+        api->Log("TOC FOG viewport coverage %s (116)",fog_coverage_ready?"ready":"unavailable");
         return;
     }
     // Full native argument/stride setup and exact rel32 target. The mapped

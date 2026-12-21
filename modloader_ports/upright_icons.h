@@ -5,11 +5,11 @@
 #include <stdbool.h>
 #include <string.h>
 // Internal exact-build identifiers, not additional game version numbers.
-enum { CAMERA_BUILD_114_A=114, CAMERA_BUILD_114_B=11402, CAMERA_BUILD_115=115 };
+enum { CAMERA_BUILD_114_A=114, CAMERA_BUILD_114_B=11402, CAMERA_BUILD_116=116 };
 static inline unsigned camera_native_variant(uint32_t timestamp,uint32_t image_size) {
     if(timestamp==0x6b0f18c3 && image_size==0x14c6000)return CAMERA_BUILD_114_A;
     if(timestamp==0x6b0fe9fc && image_size==0x14a5000)return CAMERA_BUILD_114_B;
-    if(timestamp==0x6b212e63 && image_size==0x155d000)return CAMERA_BUILD_115;
+    if(timestamp==0x6b297a2e && image_size==0x1569000)return CAMERA_BUILD_116;
     return 0;
 }
 // A-D, wait for clear, and the non-directional hold hand (WAIT_IN_PLACE).
@@ -20,7 +20,7 @@ static inline bool upright_action_glyph(uintptr_t return_rva, unsigned version) 
            (version==113 && return_rva==0x17a8dd) ||
            (version==CAMERA_BUILD_114_A && return_rva==0x17aa0d) ||
            (version==CAMERA_BUILD_114_B && return_rva==0x16f64b) ||
-           (version==CAMERA_BUILD_115 && return_rva==0x184302);
+           (version==CAMERA_BUILD_116 && return_rva==0x184532);
 }
 static inline void upright_scale_probe(float degrees, float probe[3]) {
     float angle = degrees * 0.017453292519943295f;
