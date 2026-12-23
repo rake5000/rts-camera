@@ -25,10 +25,24 @@ static const char mask_orbit_mouse[]="xxxx????xxxx????xxxxxxx????xx????xxx????";
 static const char sig_orbit_keys[]="\x0f\x2e\xd7\xf3\x0f\x59\xf0\xf3\x0f\x59\xc8\x7a\x00\x75\x00\x0f\x2e\xcf\x7a\x00\x74\x00\x0f\x28\xc2\xe8\x00\x00\x00\x00\x0f\x2e\xf7\x0f\x28\x7c\x24\x50";
 static const char mask_orbit_keys[]="xxxxxxxxxxxx?x?xxxx?x?xxxx????xxxxxxxx";
 
+// Calibrate TOC deltas against CRD's live rotation/tilt sensitivities.
+// The wheel remains in CRD's original input path, including its queued input.
+static const char sig_orbit_gain[]="\x4c\x8b\xdc\x48\x83\xec\x58\x44\x8b\x0d\x00\x00\x00\x00\x49\x8d\x43\x10\x8b\x15\x00\x00\x00\x00\x4d\x8d\x43";
+static const char mask_orbit_gain[]="xxxxxxxxxx????xxxxxx????xxx";
+static const char sig_orbit_gain_math[]="\x83\xc0\x19\x41\x83\xf9\x64\x66\x0f\x6e\xc0\x49\x8d\x43\x18\x0f\x5b\xc0\x49\x0f\x4e\xc0\x8b\x00\xf3\x0f\x5e\x05\x00\x00\x00\x00\x83\xc0\x19\xf3\x0f\x59\xf0\x66\x0f\x6e\xc0\x0f\x5b\xc0\xf3\x0f\x5e\x05\x00\x00\x00\x00\xf3\x0f\x59\xc2";
+static const char mask_orbit_gain_math[]="xxxxxxxxxxxxxxxxxxxxxxxxxxxx????xxxxxxxxxxxxxxxxxx????xxxx";
+static const char sig_zoom_ratio[]="\x48\x81\xec\x88\x00\x00\x00\x0f\x57\x05\x00\x00\x00\x00\xf3\x0f\x5e\x05\x00\x00\x00\x00\xc7\x44\x24\x28\x00\x00\x00\x41\xc7\x44\x24\x20\x00\x00\x80\x3f\x0f\x29\x74\x24\x70\xf3\x0f\x10\x35\x00\x00\x00\x00\xe8\x00\x00\x00\x00\xf3\x0f\x10\x15\x00\x00\x00\x00";
+static const char mask_zoom_ratio[]="xxxxxxxxxx????xxxx????xxxxxxxxxxxxxxxxxxxxxxxxx????x????xxxx????";
+static const char sig_zoom_call[]="\x48\x8b\x6c\x24\x40\x4c\x8b\x74\x24\x50\x48\x83\xc4\x20\x41\x5f\x5e\x5b\xc3\x0f\x28\xc1\xe8\x00\x00\x00\x00\xeb\x00";
+static const char mask_zoom_call[]="xxxxxxxxxxxxxxxxxxxxxxx????x?";
+
 typedef void (*CrdOrbitFn)(float,float);
 static CrdOrbitFn crd_orbit;
 static uintptr_t crd_tracking,crd_highlight,crd_tracked_highlight,crd_returning;
 static uintptr_t crd_bindings,crd_toggle;
+static uintptr_t crd_yaw_sensitivity,crd_pitch_sensitivity;
+static float crd_yaw_divisor=100.0f,crd_pitch_divisor=100.0f;
+static float crd_wheel_scale=1.0f;
 static size_t crd_binding_count;
 
 typedef struct {
@@ -120,6 +134,26 @@ static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
     size_t orbit_mouse=FIND(orbit_mouse),orbit_keys=FIND(orbit_keys);
     uintptr_t orbit=crd_agree(CALL(orbit_mouse,23,27),CALL(orbit_keys,26,30));
     if(orbit)crd_orbit=(CrdOrbitFn)orbit;
+    size_t gain=FIND(orbit_gain),math=FIND(orbit_gain_math);
+    if(orbit&&gain!=SIZE_MAX&&code.base+gain==orbit&&math!=SIZE_MAX&&math>=gain&&math-gain<256){
+        crd_yaw_sensitivity=DATA(gain,10,14,sizeof(int));
+        crd_pitch_sensitivity=DATA(gain,20,24,sizeof(int));
+        float divisor;
+        uintptr_t address=crd_rip_target(code.bytes,code.size,code.base,math,28,32);
+        if(read_at(address,&divisor,sizeof divisor)&&isfinite(divisor)&&divisor>0)crd_pitch_divisor=divisor;
+        address=crd_rip_target(code.bytes,code.size,code.base,math,50,54);
+        if(read_at(address,&divisor,sizeof divisor)&&isfinite(divisor)&&divisor>0)crd_yaw_divisor=divisor;
+    }
+    // CRD applies exp2(-wheel_steps/divisor); TOC applies pow(.85,steps).
+    // Scale the original message rather than bypassing CRD's input queue.
+    size_t zoom_math=FIND(zoom_ratio),zoom_call=FIND(zoom_call);
+    uintptr_t zoom_helper=CALL(zoom_call,23,27);
+    if(zoom_helper&&zoom_math!=SIZE_MAX&&zoom_helper==code.base+zoom_math){
+        uintptr_t address=crd_rip_target(code.bytes,code.size,code.base,zoom_math,18,22);
+        float divisor;
+        if(read_at(address,&divisor,sizeof divisor)&&isfinite(divisor)&&divisor>0)
+            crd_wheel_scale=-divisor*log2f(.85f);
+    }
 #undef CALL
 #undef DATA
 #undef FIND
@@ -127,6 +161,8 @@ static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
     api->Log("TOC CRD: camera contracts tracking=%d highlight=%d tracked=%d return=%d Q/E=%d.",
         crd_tracking!=0,crd_highlight!=0,crd_tracked_highlight!=0,crd_returning!=0,
         crd_tracking&&crd_bindings&&crd_orbit);
+    api->Log("TOC CRD: input calibration yaw=%d pitch=%d wheel=%.3f.",
+        crd_yaw_sensitivity!=0,crd_pitch_sensitivity!=0,crd_wheel_scale);
 }
 static bool crd_flag(uintptr_t address){
     unsigned char value=0;
@@ -139,6 +175,72 @@ static CrdMode crd_mode(void){
     return crd_classify(true,crd_flag(crd_tracking),crd_flag(crd_highlight),
         crd_flag(crd_tracked_highlight),crd_flag(crd_returning));
 }
+static bool crd_input_ready(void){
+    return crd_orbit&&api->IsGameFocused()&&!api->IsGameMenuOpen()&&crd_mode()==CRD_TRACKING;
+}
+static float crd_gain(uintptr_t address,float divisor){
+    int value;
+    if(!address||!read_at(address,&value,sizeof value))return 1.0f;
+    return (fminf(100,fmaxf(0,(float)value))+25.0f)/divisor;
+}
+static void crd_apply_orbit(float dyaw,float dpitch){
+    if(dyaw!=0||dpitch!=0)
+        crd_orbit(dyaw/crd_gain(crd_yaw_sensitivity,crd_yaw_divisor),
+                  dpitch/crd_gain(crd_pitch_sensitivity,crd_pitch_divisor));
+}
+// Relative TOC movement only changes CRD's own preferences. Its camera hook
+// stays authoritative and can continue automatically following/framing troops.
+static struct {
+    float yaw_pending,pitch_pending,yaw_velocity,pitch_velocity;
+    float elapsed,duration,delta,applied,speed,initial_speed;
+    LARGE_INTEGER frequency,last;
+} crd_motion;
+static void crd_reset_motion(void){
+    memset(&crd_motion,0,sizeof crd_motion);
+}
+static void crd_drag_by(float dx,float dy){
+    if(crd_motion.duration>0){
+        crd_motion.yaw_pending+=crd_motion.delta-crd_motion.applied;
+        crd_motion.duration=0;
+    }
+    crd_motion.yaw_pending-=dx*.35f;
+    crd_motion.pitch_pending-=dy*.25f;
+}
+static float crd_eased_delta(float *pending,float *velocity,float dt){
+    if(fabsf(*pending)<.001f){
+        float tail=*pending;*pending=*velocity=0;return tail;
+    }
+    float travel=smooth_replay_camera?rts_replay_ease(0,*pending,velocity,dt):rts_ease(0,*pending,dt);
+    *pending-=travel;
+    return travel;
+}
+static void crd_step_motion(void){
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if(!crd_motion.frequency.QuadPart){
+        QueryPerformanceFrequency(&crd_motion.frequency);
+        crd_motion.last=now;
+        return;
+    }
+    float dt=fminf(.05f,fmaxf(0,(float)((double)(now.QuadPart-crd_motion.last.QuadPart)/crd_motion.frequency.QuadPart)));
+    crd_motion.last=now;
+    if(!crd_input_ready()||dt<=0)return;
+    float dyaw;
+    if(crd_motion.duration>0){
+        crd_motion.elapsed+=dt;
+        float t=fminf(1,crd_motion.elapsed/crd_motion.duration);
+        float travel=rts_turn_travel(crd_motion.delta,crd_motion.duration,crd_motion.initial_speed,t,&crd_motion.speed);
+        dyaw=travel-crd_motion.applied;crd_motion.applied=travel;
+        if(t>=1)crd_motion.duration=0;
+    }else dyaw=crd_eased_delta(&crd_motion.yaw_pending,&crd_motion.yaw_velocity,dt);
+    float dpitch=crd_eased_delta(&crd_motion.pitch_pending,&crd_motion.pitch_velocity,dt);
+    crd_apply_orbit(dyaw,dpitch);
+}
+static WPARAM crd_scaled_wheel(WPARAM wp){
+    float delta=(short)HIWORD(wp)*crd_wheel_scale;
+    short scaled=(short)lroundf(fminf(32767,fmaxf(-32768,delta)));
+    return MAKEWPARAM(LOWORD(wp),(WORD)scaled);
+}
 static bool crd_route_orbit(WPARAM key){
     if(!crd_orbit||!crd_bindings||!api->IsGameFocused()||api->IsGameMenuOpen()||
        crd_mode()!=CRD_TRACKING)return false;
@@ -148,8 +250,16 @@ static bool crd_route_orbit(WPARAM key){
     for(size_t i=0;i<crd_binding_count;++i){
         if(!read_at(crd_bindings+i*sizeof binding,&binding,sizeof binding)||binding==(int)key)return false;
     }
-    // CRD applies its own sensitivity. No second camera writer in this MVP.
-    crd_orbit(key=='Q'?-45.0f:45.0f,0.0f);
+    float step=key=='Q'?-45.0f:45.0f;
+    float remaining=crd_motion.duration>0?crd_motion.delta-crd_motion.applied:crd_motion.yaw_pending;
+    float delta=remaining+step;
+    bool quick=(GetKeyState(VK_SHIFT)&0x8000)!=0;
+    bool extend=crd_motion.duration>0&&crd_motion.delta*step>0;
+    float speed=crd_motion.duration>0&&(smooth_replay_camera||crd_motion.speed*delta>0)?crd_motion.speed:0;
+    crd_motion.duration=rts_key_turn_duration(delta,speed,smooth_replay_camera,quick,extend);
+    crd_motion.delta=delta;crd_motion.applied=crd_motion.elapsed=0;
+    crd_motion.speed=crd_motion.initial_speed=speed;
+    crd_motion.yaw_pending=crd_motion.yaw_velocity=0;
     return true;
 }
 #endif

@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.63-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.64-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -231,6 +231,7 @@ static CrdMode crd_sync_ownership(void){
     if(mode!=CRD_NONE){
         if(!crd_yielded){
             crd_yielded=true;
+            crd_reset_motion();
             crd_last_tracking.valid=false;
             crd_resume=active&&enabled;
             crd_resume_client=owner;crd_resume_map=map_owner;
@@ -245,12 +246,18 @@ static CrdMode crd_sync_ownership(void){
         }
         // A standalone highlight has its own return blend; never replace it
         // with a stale tracking shot.
-        if(mode==CRD_HIGHLIGHT)crd_last_tracking.valid=false;
-        if(!enabled){crd_resume=false;crd_last_tracking.valid=false;}
+        if(mode==CRD_HIGHLIGHT||!enabled){
+            crd_last_tracking.valid=false;
+            crd_reset_motion();
+            if(rotating)release_drag();
+        }
+        if(!enabled)crd_resume=false;
         return mode;
     }
     if(crd_yielded){
         crd_yielded=false;
+        crd_reset_motion();
+        if(rotating)release_drag();
         api->Log("TOC CRD: director released replay camera.");
     }
     if(crd_resume){
@@ -375,15 +382,32 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp,CrdMode dir
         drag_settling=settle;drag_settle_elapsed=0;return 0;
     }
     if(key_up&&(wp==VK_MENU||wp==VK_LMENU||wp==VK_RMENU)&&rotating)release_drag();
-    if(message==WM_KILLFOCUS||message==WM_CANCELMODE){release_drag();pan_velocity_x=pan_velocity_z=0;swallowed_middle=false;memset(swallowed,0,sizeof(swallowed));}
+    if(message==WM_KILLFOCUS||message==WM_CANCELMODE){release_drag();crd_reset_motion();pan_velocity_x=pan_velocity_z=0;swallowed_middle=false;memset(swallowed,0,sizeof(swallowed));}
     bool alt=(GetKeyState(VK_MENU)&0x8000)!=0,control=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     if(director!=CRD_NONE){
-        // Keep all non-Q/E messages (including the original wheel delta)
-        // in the loader's chain. Never synthesize held keys or edit CRD settings.
-        if(director==CRD_TRACKING&&key_down&&(wp=='Q'||wp=='E')&&!alt&&!control&&
-           !(lp&((LPARAM)1<<30))&&input_allowed(window)&&crd_route_orbit(wp)){
-            swallowed[wp]=true;return 0;
-        }
+        // Drive the director's own orbit preferences, not the camera pose.
+        if(director==CRD_TRACKING&&input_allowed(window)){
+            if(key_down&&(wp=='Q'||wp=='E')&&!alt&&!control&&
+               !(lp&((LPARAM)1<<30))&&crd_route_orbit(wp)){
+                swallowed[wp]=true;return 0;
+            }
+            if(!control&&alt&&crd_input_ready()&&
+               (message==WM_MBUTTONDOWN||message==WM_MBUTTONDBLCLK)){
+                release_drag();
+                rotating=true;swallowed_middle=true;
+                last_pointer.x=(short)LOWORD(lp);last_pointer.y=(short)HIWORD(lp);
+                SetCapture(window);return 0;
+            }
+            if(message==WM_MOUSEMOVE&&rotating&&swallowed_middle){
+                int mx=(short)LOWORD(lp),my=(short)HIWORD(lp);
+                if(alt&&!control&&crd_input_ready())
+                    crd_drag_by((float)(mx-last_pointer.x),(float)(my-last_pointer.y));
+                else release_drag();
+                last_pointer.x=mx;last_pointer.y=my;
+                return 0;
+            }
+        }else if(rotating)release_drag();
+        // Non-TOC input still reaches CRD, including its native wheel queue.
     }else if(input_allowed(window)){
         if(key_down&&wp<256&&camera_toggle_key>0&&wp==(WPARAM)camera_toggle_key&&
            !(lp&((LPARAM)1<<30))&&!alt&&!control&&!(GetKeyState(VK_SHIFT)&0x8000)&&
@@ -630,6 +654,12 @@ static int window_pre(DK2ML_Regs *regs, void *user) {
     current_message = (UINT)DK2ML_Arg(regs, 1);
     current_wp = (WPARAM)DK2ML_Arg(regs, 2);
     current_lp = (LPARAM)DK2ML_Arg(regs, 3);
+    if(director==CRD_TRACKING&&current_message==WM_MOUSEWHEEL&&
+       !(LOWORD(current_wp)&(MK_CONTROL|MK_SHIFT))&&input_allowed(hooked_window)&&
+       api->IsGameFocused()&&!api->IsGameMenuOpen()){
+        current_wp=crd_scaled_wheel(current_wp);
+        DK2ML_SetArg(regs,2,(uintptr_t)current_wp);
+    }
     window_forwarded = false;
     LRESULT result = rts_proc(hooked_window, current_message, current_wp, current_lp,director);
     if (window_forwarded) return DK2ML_CALL_ORIGINAL;
@@ -648,6 +678,7 @@ static int camera_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     CrdMode director=crd_sync_ownership();
     if(!enabled)hand_back_camera();
+    else if(director==CRD_TRACKING)crd_step_motion();
     regs->scratch[0] = director==CRD_NONE && enabled && camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
     regs->scratch[1] = DK2ML_Arg(regs, 0);
     projection_update_client=regs->scratch[0]?(uintptr_t)regs->scratch[1]:0;
@@ -1138,7 +1169,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
     install_fog_coverage();
     install_ao_rendering();
     shared_settings.draw=draw_camera_settings;
-    api->Log("Tactical Orbit Camera 1.0.63-dev");
+    api->Log("Tactical Orbit Camera 1.0.64-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

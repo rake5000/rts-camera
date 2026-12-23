@@ -2,6 +2,8 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
+Version 1.0.64-dev brings TOC's Alt+middle mouse orbit/tilt and Q/E 45-degree turns (with replay smoothing and repeated-turn acceleration) to CRD squad tracking. TOC calibrates the native orbit helper against CRD's live sensitivity preferences and scales wheel input to TOC's 0.85 zoom ratio while preserving CRD's automatic framing, native zoom bounds and queued input. CRD remains the only camera-pose writer while tracking. Standalone highlights retain director ownership. No CRD settings or bindings are changed; conflicting custom Q/E bindings retain CRD's native handling.
+
 Version 1.0.63-dev preserves the most recent completed CRD tracking camera pose when returning to TOC, rather than adopting the camera after CRD may have restored its old position. Standalone highlights retain their normal return blend.
 
 Version 1.0.62-dev replaces the exact CRD DLL checksum gate with camera-specific instruction signatures and relocated references. Unrelated CRD changes and address relocation no longer disable compatibility. Tracking, highlight ownership and Q/E routing are resolved independently; features with surviving contracts remain available even if another contract changes. The current CRD 0.10.27 DLL was statically checked: all nine signatures match uniquely and resolve the previously reviewed addresses. No CRD settings or files are changed. Runtime verification pending.
