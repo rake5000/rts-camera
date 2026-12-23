@@ -19,7 +19,7 @@ static inline bool ao_path_is(const char *path,const char *name){
 // texture chain identify the consumer independently of its destination.
 static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
     unsigned input,unsigned output){
-    return caller==0x1c4f36u&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
+    return caller==0x1cce8du&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
         input!=0&&input==output;
 }
 // Effective stencil operation of the verified depth-disabled top face.

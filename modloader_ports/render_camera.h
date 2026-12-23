@@ -125,18 +125,18 @@ static bool install_render_camera(void){
     if(camera_116){
         // Complete CALL rel32 instructions from the 116 research. Both
         // render-list paths must target the same scoped pre/post hook.
-        static const unsigned char lists1[]={0xe8,0xd7,0x40,0xff,0xff};
-        static const unsigned char lists2[]={0xe8,0xa4,0x40,0xff,0xff};
-        static const unsigned char ortho[]={0xe8,0xa6,0x2b,0x04,0x00};
+        static const unsigned char lists1[]={0xe8,0x87,0x37,0xff,0xff};
+        static const unsigned char lists2[]={0xe8,0x54,0x37,0xff,0xff};
+        static const unsigned char ortho[]={0xe8,0x1e,0x41,0x04,0x00};
         unsigned char actual[5];
-        if(shadow!=image+0x175350||cull!=image+0x14c3f0||
-           (uintptr_t)render_ortho!=image+0x1b8500||render_directional_light!=image+0x10c5300||
+        if(shadow!=image+0x17b2d0||cull!=image+0x150df0||
+           (uintptr_t)render_ortho!=image+0x1bfa70||render_directional_light!=image+0x10e22f0||
            camera_size!=376||renderer_size!=117376||renderer_camera_off!=0x528||
            renderer_viewport_off!=0x6a0||renderer_map_off!=0x230||renderer_map_width_off!=0||
            renderer_map_height_off!=4||renderer_map_depth_off!=8||light_forward_off!=144||
-           !read_at(image+0x158314,actual,sizeof actual)||memcmp(actual,lists1,sizeof actual)||
-           !read_at(image+0x158347,actual,sizeof actual)||memcmp(actual,lists2,sizeof actual)||
-           !read_at(image+0x175955,actual,sizeof actual)||memcmp(actual,ortho,sizeof actual)){
+           !read_at(image+0x15d664,actual,sizeof actual)||memcmp(actual,lists1,sizeof actual)||
+           !read_at(image+0x15d697,actual,sizeof actual)||memcmp(actual,lists2,sizeof actual)||
+           !read_at(image+0x17b94d,actual,sizeof actual)||memcmp(actual,ortho,sizeof actual)){
             api->Log("Tactical Orbit Camera: 116 shadow/culling contract unavailable; retaining adaptive projection only.");return true;
         }
     }

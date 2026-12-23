@@ -127,15 +127,15 @@ static void install_ao_rendering(void){
     unsigned char actual[sizeof table_code];
     // Exact symbol RVAs and table layout; do not compare a shared hook's
     // entry bytes after another plugin has installed its detour.
-    if(game!=image+0x157960||request!=image+0x1cbb60||
+    if(game!=image+0x15ccb0||request!=image+0x1d3c20||
        !render_symbol_in_image(game,true)||!render_symbol_in_image(request,true)||
-       !read_at(image+0x15a948,actual,sizeof actual)||memcmp(actual,table_code,sizeof actual)){
+       !read_at(image+0x15fc58,actual,sizeof actual)||memcmp(actual,table_code,sizeof actual)){
         api->Log("TOC AO rendering corrections unavailable on 116: game/shader registry contract");return;
     }
-    void *elements=ao115_gl_target(0x185891,0x76c780,"glDrawElements");
-    void *arrays=ao115_gl_target(0x18589e,0x76c790,"glDrawArrays");
-    if(!elements||!arrays||elements!=ao115_gl_target(0x16e41b,0x76c780,"glDrawElements")||
-       arrays!=ao115_gl_target(0x16e428,0x76c790,"glDrawArrays")){
+    void *elements=ao115_gl_target(0x18bc55,0x779738,"glDrawElements");
+    void *arrays=ao115_gl_target(0x18bc62,0x7796b0,"glDrawArrays");
+    if(!elements||!arrays||elements!=ao115_gl_target(0x173d41,0x779738,"glDrawElements")||
+       arrays!=ao115_gl_target(0x173d5f,0x7796b0,"glDrawArrays")){
         api->Log("TOC AO rendering corrections unavailable on 116: GL import contract");return;
     }
     ao_shader_manager_global=(uintptr_t)&ao_request_manager_116;

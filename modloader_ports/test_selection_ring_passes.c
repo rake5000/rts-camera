@@ -50,9 +50,9 @@ int main(void){
  assert(!fog_fix_target(true,0x1472b8,0,6));
  assert(!fog_fix_target(true,0x147bae,1,6));
  assert(!fog_fix_target(true,0x147bae,0,3));
- assert(fog_fix_target_116(true,0x15b0f9,1));
- assert(!fog_fix_target_116(false,0x15b0f9,1));
- assert(!fog_fix_target_116(true,0x15b0f9,0));
+ assert(fog_fix_target_116(true,0x160442,1));
+ assert(!fog_fix_target_116(false,0x160442,1));
+ assert(!fog_fix_target_116(true,0x160442,0));
  assert(!fog_fix_target_116(true,0x15ab6e,1));
  assert(!fog_fix_target_116(true,0x1c5120,1));
  assert(!fog_fix_target_116(true,0x147bae,1));
@@ -115,7 +115,7 @@ int main(void){
   GLint targets[]={0,7,23};
   for(unsigned profile=0;profile<2;profile++){
    camera_116=profile==1;
-   stack[0]=image+(camera_116?0x15b0f9:0x147bae);
+   stack[0]=image+(camera_116?0x160442:0x147bae);
    draw.rcx=camera_116?pos:0;
    draw.r8=camera_116?0:(uintptr_t)desc;
    for(unsigned i=0;i<sizeof targets/sizeof targets[0];i++){
@@ -148,8 +148,8 @@ int main(void){
   // 115 is the historical B fixture index; 116 is the game 116 fixture.
   camera_113=variant>=113;camera_114=variant==114||variant==115;camera_114b=variant==115;camera_116=variant==116;
   fixed_ring_size=true;
-  uintptr_t renderer_slot=camera_116?0x10f1de0:camera_114b?0x1039c50:camera_114?0x105d3f0:camera_113?0x105d3e0:0xff0e98;
-  uintptr_t endpoint=camera_116?0x10fbe28:camera_114b?0x1044a08:camera_114?0x1067438:camera_113?0x1067418:0x1378d48;
+  uintptr_t renderer_slot=camera_116?0x110edd0:camera_114b?0x1039c50:camera_114?0x105d3f0:camera_113?0x105d3e0:0xff0e98;
+  uintptr_t endpoint=camera_116?0x1118e18:camera_114b?0x1044a08:camera_114?0x1067438:camera_113?0x1067418:0x1378d48;
   *(uintptr_t*)(world+renderer_slot)=(uintptr_t)renderer;
   memcpy(renderer+((camera_114||camera_116)?0x88c:camera_113?0x888:0x840),ids,sizeof ids);
   *(uint32_t*)(world+endpoint)=0;
@@ -300,8 +300,8 @@ int main(void){
  for(unsigned i=352;i<360;i++)assert(pose[i]==0);
  assert(pose[348]==0xa5&&pose[360]==0xa5);
  // 116 retains the same camera pose/layout with its own global slots.
- camera_114=camera_114b=false;camera_116=true;editor_slot=image+0x8c4070;
- *(uintptr_t*)(world+0x10f1df0)=(uintptr_t)client;
+ camera_114=camera_114b=false;camera_116=true;editor_slot=image+0x8e1060;
+ *(uintptr_t*)(world+0x110ede0)=(uintptr_t)client;
  assert(context(&current,&map)&&current==(uintptr_t)client&&map==123);
  *(uintptr_t*)editor_slot=1;assert(!context(&current,&map));*(uintptr_t*)editor_slot=0;
  memset(pose,0xa5,sizeof pose);put_pose((uintptr_t)pose);
@@ -339,12 +339,12 @@ int main(void){
  caller=image+0x11dc5b;float probe[3]={1,0,0};regs.r8=(uintptr_t)probe;
  assert(deployment_scale_pre(&regs,NULL)==DK2ML_CALL_ORIGINAL&&regs.r8==(uintptr_t)probe);
  regs.rdi=3;regs.rsi=99;yaw=90;
- caller=image+0x17f373;prepare_trooper_status(&regs,(uintptr_t)object);
+ caller=image+0x18540c;prepare_trooper_status(&regs,(uintptr_t)object);
  float size115[2];memcpy(size115,object+68,8);assert(fabsf(size115[0]-.26f)<.0001f);
  regs.rdx=(uintptr_t)probe;
  caller=image+0x12ef42;deployment_scale_pre(&regs,NULL);assert(regs.rdx==(uintptr_t)probe);
  caller=image+0x12f842;deployment_scale_pre(&regs,NULL);assert(regs.rdx==(uintptr_t)probe);
- caller=image+0x12f1bd;deployment_scale_pre(&regs,NULL);
+ caller=image+0x132e84;deployment_scale_pre(&regs,NULL);
  assert(regs.rdx==(uintptr_t)deployment_scale_probe&&regs.r8==(uintptr_t)probe);
  assert(fabsf(deployment_scale_probe[2]+1)<.0001f);
  puts("PASS: five status-row and deployment contracts");

@@ -10,7 +10,7 @@ static bool fog_fix_target(bool owned_volume,uintptr_t caller,uint64_t arg1,uint
 }
 // 116 final quad is the reference overload; other calls/overloads are excluded.
 static bool fog_fix_target_116(bool owned_volume,uintptr_t caller,uintptr_t quad){
-    return owned_volume&&caller==0x15b0f9&&quad!=0;
+    return owned_volume&&caller==0x160442&&quad!=0;
 }
 static bool fog_fix_state_matches(bool depth,bool depth_write,bool stencil,bool blend,
     GLint depth_func,GLint stencil_func,GLint stencil_ref,GLint stencil_mask,
@@ -186,17 +186,17 @@ static void fog_vol_post(DK2ML_Regs *r,void *u){
 static void install_fog_coverage(void){
     if(!(camera_114b||camera_116))return;
     if(camera_116){
-        // LEA RCX,[RSP+20] and the complete direct CALL to the reference
+        // LEA RCX,[RSP+30] and the complete direct CALL to the reference
         // overload. Exact identity, geometry and GL state still gate use.
-        static const unsigned char expected115[]={0x48,0x8d,0x4c,0x24,0x20,0xe8,0x87,0xa1,0x06,0x00};
+        static const unsigned char expected115[]={0x48,0x8d,0x4c,0x24,0x30,0xe8,0xee,0xca,0x06,0x00};
         unsigned char actual[sizeof expected115];
         fog_coverage_ready=renderer_camera_off==0x528&&renderer_map_off==0x230&&
             renderer_map_width_off==0&&renderer_map_height_off==4&&renderer_map_depth_off==8&&
             api->GetTypeSize("Camera")==376&&api->GetTypeSize("GameRenderer")==117376&&
             api->GetTypeSize("Render2D::Quad")==96&&
-            read_at(image+0x15b0ef,actual,sizeof actual)&&!memcmp(actual,expected115,sizeof actual)&&
-            hook_named("?RenderVolumetricHumanFOV@GameRenderer@@AEAAXXZ",0x15a8f0,fog_vol_pre,fog_vol_post)&&
-            hook_named("?DrawQuad@Render2D@@YAXAEBUQuad@1@@Z",0x1c5280,fog_coverage_pre,fog_coverage_post);
+            read_at(image+0x160438,actual,sizeof actual)&&!memcmp(actual,expected115,sizeof actual)&&
+            hook_named("?RenderVolumetricHumanFOV@GameRenderer@@AEAAXXZ",0x15fbf0,fog_vol_pre,fog_vol_post)&&
+            hook_named("?DrawQuad@Render2D@@YAXAEBUQuad@1@@Z",0x1ccf30,fog_coverage_pre,fog_coverage_post);
         api->Log("TOC FOG viewport coverage %s (116)",fog_coverage_ready?"ready":"unavailable");
         return;
     }

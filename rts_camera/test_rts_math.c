@@ -10,10 +10,10 @@ int main(void){
     assert(!ao_path_is("data/shaders/gossao_blur.frag","ssao_blur.frag"));
     // Framebuffer ID deliberately absent: the same texture chain works
     // for the default and offscreen scene destinations.
-    assert(ao115_composite_matches(0x1c4f36u,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
-    assert(!ao115_composite_matches(0x1c4f36u,"data/shaders/gossao_blur.frag",4026,4026));
-    assert(!ao115_composite_matches(0x1c4f36u,"data/shaders/swizzle_red_to_alpha.frag",4027,4026));
-    assert(!ao115_composite_matches(0x1c4f36u,"data/shaders/swizzle_red_to_alpha.frag",0,0));
+    assert(ao115_composite_matches(0x1cce8du,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
+    assert(!ao115_composite_matches(0x1cce8du,"data/shaders/gossao_blur.frag",4026,4026));
+    assert(!ao115_composite_matches(0x1cce8du,"data/shaders/swizzle_red_to_alpha.frag",4027,4026));
+    assert(!ao115_composite_matches(0x1cce8du,"data/shaders/swizzle_red_to_alpha.frag",0,0));
     assert(!ao115_composite_matches(0x1c20bcu,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
     assert(ao115_fog_top_state(0x207,0x40,0x40,0x1e01));
     assert(ao115_fog_top_state(0x207,0xf0,0x40,0x1e01)); // irrelevant reference bits
