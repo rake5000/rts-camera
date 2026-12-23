@@ -16,7 +16,7 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 - Preserve IsGameMenuOpen gating in modern builds, independent mouse-pan option registration, and the recovered 1.13/1.12 layout guards.
 
 ## CRD Stage 1 (DK2 1.16)
-- With CRD 0.10.27 exact DLL loaded, verify startup recognition. With CRD absent or a different binary, TOC standalone behavior remains unchanged.
+- With CRD 0.10.27 loaded, verify all camera contracts resolve. An unrelated DLL change or relocated addresses must not disable matching contracts; missing/ambiguous contracts leave other compatible features and standalone TOC available. CRD absent: standalone unchanged.
 - Replay with tracking on: Q/E adjusts orbit using CRD sensitivity, no duplicated input for already bound keys; wheel zoom passes through and automatic squad tracking remains active. CRD standalone highlights retain framing through the return, with tracking on and off.
 - Toggle tracking via Numpad 0 and CRD menu, including while TOC was turning or dragging; TOC never restores its old pre-director pose. When ownership returns, TOC adopts the live pose and old motion does not resume. Check pause, seek/restart, map exit, disabled TOC and menu/focus gating.
 - CRD owns its own projection/rendering during tracking and highlights. TOC's normal camera and rendering corrections resume outside CRD ownership. No CRD config edits, synthetic keys, or upstream hooks.

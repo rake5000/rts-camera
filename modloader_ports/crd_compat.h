@@ -1,96 +1,154 @@
 #ifndef DK2_TOC_CRD_COMPAT_H
 #define DK2_TOC_CRD_COMPAT_H
-#include <bcrypt.h>
+#include <stdlib.h>
 #include "../rts_camera/crd_ownership.h"
 
-// Private contracts verified for CRD 0.10.27 on DK2 1.16 only. The version
-// label is not sufficient to call a private function; identify its exact DLL.
-static const unsigned char crd_sha256[32]={
-    0xaf,0x7c,0xc2,0xf8,0xaf,0x68,0x28,0x15,0xee,0x9f,0xa0,0xa6,0x8b,0xcb,0xf4,0x79,
-    0x86,0x2f,0x7f,0x21,0xef,0x65,0xdb,0xfe,0x78,0x94,0xa8,0x69,0x0d,0xa7,0x61,0xee
-};
-static HMODULE crd_module;
+// CRD camera-specific patterns derived from the inspected 0.10.27 DLL.
+// Mask relocation displacements and branch distances, not opcodes or ABI.
+// Resolve addresses from the loaded code rather than the DLL version/hash.
+static const char sig_tracking_camera[]="\x80\x3d\x00\x00\x00\x00\x00\x4c\x8b\xc9\x4c\x8b\x41\x10\x74\x00\x4d\x85\xc0\x74\x00\x48\x8b\x05\x00\x00\x00\x00\x4c\x3b\x00";
+static const char mask_tracking_camera[]="xx????xxxxxxxxx?xxxx?xxx????xxx";
+static const char sig_tracking_input[]="\x80\x3d\x00\x00\x00\x00\x00\x0f\x84\x00\x00\x00\x00\x48\x8b\x05\x00\x00\x00\x00\xff\x50\x58\x85\xc0\x0f\x84\x00\x00\x00\x00\x48\x8b\x05\x00\x00\x00\x00\xff\x90\x08\x01\x00\x00";
+static const char mask_tracking_input[]="xx????xxx????xxx????xxxxxxx????xxx????xxxxxx";
+static const char sig_highlights[]="\x80\x3d\x00\x00\x00\x00\x00\x0f\x85\x00\x00\x00\x00\x80\x3d\x00\x00\x00\x00\x00\x75\x00\x80\x3d\x00\x00\x00\x00\x00\x75\x00\x48\x85\xdb\x74\x00";
+static const char mask_highlights[]="xx????xxx????xx????xx?xx????xx?xxxx?";
+static const char sig_regular_highlight[]="\x80\x3d\x00\x00\x00\x00\x00\x0f\x84\x00\x00\x00\x00\x48\x8b\x05\x00\x00\x00\x00\xff\x90\x28\x01\x00\x00\x85\xc0\x0f\x84\x00\x00\x00\x00\x48\x63\x05\x00\x00\x00\x00\x48\x63\x0c\x18";
+static const char mask_regular_highlight[]="xx????xxx????xxx????xxxxxxxxxx????xxx????xxxx";
+static const char sig_tracked_highlight[]="\x80\x3d\x00\x00\x00\x00\x00\x0f\x85\x00\x00\x00\x00\x80\x3d\x00\x00\x00\x00\x00\x75\x00\x48\x8b\x05\x00\x00\x00\x00\x48\x3b\x18\x75\x00\x48\x85\xdb\x74\x00";
+static const char mask_tracked_highlight[]="xx????xxx????xx????xx?xxx????xxxx?xxxx?";
+static const char sig_bindings[]="\x48\x8d\x05\x00\x00\x00\x00\x48\x8d\x15\x00\x00\x00\x00\x39\x18\x74\x00\xff\xc1\x48\x83\xc0\x04\x48\x3b\xc2\x7c\x00";
+static const char mask_bindings[]="xxx????xxx????xxx?xxxxxxxxxx?";
+static const char sig_toggle[]="\x41\x8b\x14\xb9\x85\xd2\x7e\x00\x3b\x15\x00\x00\x00\x00\x74\x00\x33\xc9\x49\x8b\xc1\x39\x10";
+static const char mask_toggle[]="xxxxxxx?xx????x?xxxxxxx";
+static const char sig_orbit_mouse[]="\xf3\x0f\x59\x25\x00\x00\x00\x00\xf3\x0f\x59\x1d\x00\x00\x00\x00\x0f\x28\xcc\x0f\x28\xc3\xe8\x00\x00\x00\x00\x89\x3d\x00\x00\x00\x00\x44\x89\x35\x00\x00\x00\x00";
+static const char mask_orbit_mouse[]="xxxx????xxxx????xxxxxxx????xx????xxx????";
+static const char sig_orbit_keys[]="\x0f\x2e\xd7\xf3\x0f\x59\xf0\xf3\x0f\x59\xc8\x7a\x00\x75\x00\x0f\x2e\xcf\x7a\x00\x74\x00\x0f\x28\xc2\xe8\x00\x00\x00\x00\x0f\x2e\xf7\x0f\x28\x7c\x24\x50";
+static const char mask_orbit_keys[]="xxxxxxxxxxxx?x?xxxx?x?xxxx????xxxxxxxx";
+
 typedef void (*CrdOrbitFn)(float,float);
 static CrdOrbitFn crd_orbit;
+static uintptr_t crd_tracking,crd_highlight,crd_tracked_highlight,crd_returning;
+static uintptr_t crd_bindings,crd_toggle;
+static size_t crd_binding_count;
 
-static bool crd_matches_file(HMODULE module){
-    wchar_t path[32768];
-    DWORD length=GetModuleFileNameW(module,path,(DWORD)(sizeof path/sizeof path[0]));
-    if(!length||length>=sizeof path/sizeof path[0])return false;
-    HANDLE file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-        NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
-    if(file==INVALID_HANDLE_VALUE)return false;
-    // Resolve Windows' SHA-256 provider from System32 so the optional
-    // adapter needs no extra linker dependency in the module updater.
-    HMODULE bcrypt=LoadLibraryExW(L"bcrypt.dll",NULL,LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if(!bcrypt){CloseHandle(file);return false;}
-    __typeof__(&BCryptOpenAlgorithmProvider) open_alg=(void*)GetProcAddress(bcrypt,"BCryptOpenAlgorithmProvider");
-    __typeof__(&BCryptCreateHash) create_hash=(void*)GetProcAddress(bcrypt,"BCryptCreateHash");
-    __typeof__(&BCryptHashData) hash_data=(void*)GetProcAddress(bcrypt,"BCryptHashData");
-    __typeof__(&BCryptFinishHash) finish_hash=(void*)GetProcAddress(bcrypt,"BCryptFinishHash");
-    __typeof__(&BCryptDestroyHash) destroy_hash=(void*)GetProcAddress(bcrypt,"BCryptDestroyHash");
-    __typeof__(&BCryptCloseAlgorithmProvider) close_alg=(void*)GetProcAddress(bcrypt,"BCryptCloseAlgorithmProvider");
-    BCRYPT_ALG_HANDLE alg=NULL;
-    BCRYPT_HASH_HANDLE hash=NULL;
-    unsigned char buffer[32768],digest[32];
-    bool match=false;
-    if(!open_alg||!create_hash||!hash_data||!finish_hash||!destroy_hash||!close_alg)goto done;
-    if(open_alg(&alg,BCRYPT_SHA256_ALGORITHM,NULL,0)<0||
-       create_hash(alg,&hash,NULL,0,NULL,0,0)<0)goto done;
-    for(;;){
-        DWORD bytes=0;
-        if(!ReadFile(file,buffer,sizeof buffer,&bytes,NULL))goto done;
-        if(!bytes)break;
-        if(hash_data(hash,buffer,bytes,0)<0)goto done;
+typedef struct {
+    uintptr_t base;
+    unsigned char *bytes;
+    size_t size;
+} CrdCode;
+
+// Inspect the loaded DLL's ordinary executable code section once, after
+// plugins have loaded. No external files, checksum, or version gate.
+static bool crd_load_code(HMODULE module,CrdCode *code){
+    uintptr_t base=(uintptr_t)module;
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    if(!read_at(base,&dos,sizeof dos)||dos.e_magic!=IMAGE_DOS_SIGNATURE||dos.e_lfanew<=0||
+       !read_at(base+(uintptr_t)dos.e_lfanew,&nt,sizeof nt)||nt.Signature!=IMAGE_NT_SIGNATURE||
+       nt.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC||
+       nt.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64)return false;
+    uintptr_t sections=base+(uintptr_t)dos.e_lfanew+offsetof(IMAGE_NT_HEADERS64,OptionalHeader)+
+        nt.FileHeader.SizeOfOptionalHeader;
+    for(unsigned i=0;i<nt.FileHeader.NumberOfSections;++i){
+        IMAGE_SECTION_HEADER sec;
+        if(!read_at(sections+i*sizeof sec,&sec,sizeof sec))return false;
+        if(!(sec.Characteristics&IMAGE_SCN_CNT_CODE)||!(sec.Characteristics&IMAGE_SCN_MEM_EXECUTE))continue;
+        size_t length=sec.Misc.VirtualSize;
+        if(!length||sec.VirtualAddress>=nt.OptionalHeader.SizeOfImage||
+           length>nt.OptionalHeader.SizeOfImage-sec.VirtualAddress)continue;
+        unsigned char *bytes=malloc(length);
+        if(!bytes)return false;
+        if(!read_at(base+sec.VirtualAddress,bytes,length)){free(bytes);continue;}
+        *code=(CrdCode){base+sec.VirtualAddress,bytes,length};
+        return true;
     }
-    if(finish_hash(hash,digest,sizeof digest,0)>=0)
-        match=memcmp(digest,crd_sha256,sizeof digest)==0;
-done:
-    if(hash)destroy_hash(hash);
-    if(alg)close_alg(alg,0);
-    FreeLibrary(bcrypt);
-    CloseHandle(file);
-    return match;
+    return false;
+}
+static bool crd_mapped(HMODULE module,uintptr_t address,size_t length,bool executable){
+    MEMORY_BASIC_INFORMATION m;
+    if(!address||!length||!VirtualQuery((void*)address,&m,sizeof m)||
+       m.AllocationBase!=(void*)module||m.State!=MEM_COMMIT||m.Type!=MEM_IMAGE||
+       (m.Protect&(PAGE_GUARD|PAGE_NOACCESS)))return false;
+    size_t offset=address-(uintptr_t)m.BaseAddress;
+    if(offset>m.RegionSize||length>m.RegionSize-offset)return false;
+    DWORD allowed=executable?(PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY):
+        (PAGE_READWRITE|PAGE_WRITECOPY);
+    return (m.Protect&allowed)!=0;
+}
+static uintptr_t crd_reference(const CrdCode *code,HMODULE module,size_t match,
+                               size_t disp,size_t next,size_t bytes,bool executable){
+    uintptr_t target=crd_rip_target(code->bytes,code->size,code->base,match,disp,next);
+    return crd_mapped(module,target,bytes,executable)?target:0;
 }
 static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
     (void)event;(void)user;
     if(!camera_116)return;
     HMODULE module=GetModuleHandleW(L"dk2_cinematic_director.dll");
     if(!module)return;
-    if(!crd_matches_file(module)){
-        api->Log("TOC CRD: unrecognized or unreadable DLL; standalone camera unchanged.");
+    CrdCode code={0};
+    if(!crd_load_code(module,&code)){
+        api->Log("TOC CRD: could not read director code; standalone camera unchanged.");
         return;
     }
-    uintptr_t entry=(uintptr_t)module+0xDC70;
-    MEMORY_BASIC_INFORMATION memory;
-    if(!VirtualQuery((void*)entry,&memory,sizeof memory)||memory.AllocationBase!=(void*)module||
-       memory.Type!=MEM_IMAGE||memory.State!=MEM_COMMIT||(memory.Protect&(PAGE_GUARD|PAGE_NOACCESS))||
-       !(memory.Protect&(PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))){
-        api->Log("TOC CRD: verified DLL but orbit helper unavailable; standalone camera unchanged.");
-        return;
+#define FIND(name) crd_find_unique(code.bytes,code.size,sig_##name,mask_##name)
+#define DATA(match,disp,next,size) crd_reference(&code,module,match,disp,next,size,false)
+#define CALL(match,disp,next) crd_reference(&code,module,match,disp,next,1,true)
+    size_t tracking_camera=FIND(tracking_camera),tracking_input=FIND(tracking_input);
+    crd_tracking=crd_agree(DATA(tracking_camera,2,7,1),DATA(tracking_input,2,7,1));
+
+    // Independent signatures: an unrelated change to one path need not
+    // disable the other camera modes. Conflicting matches are not used.
+    size_t clip=FIND(highlights),regular=FIND(regular_highlight),tracked=FIND(tracked_highlight);
+    crd_highlight=crd_agree(DATA(clip,2,7,1),DATA(regular,2,7,1));
+    crd_tracked_highlight=crd_agree(DATA(clip,15,20,1),DATA(tracked,2,7,1));
+    crd_returning=crd_agree(DATA(clip,24,29,1),DATA(tracked,15,20,1));
+
+    // The native key loop references both ends of the live bindings.
+    // Accept a relocated/resized array, not a hardcoded RVA or key layout.
+    size_t bindings=FIND(bindings);
+    uintptr_t begin=DATA(bindings,3,7,sizeof(int));
+    uintptr_t end=crd_rip_target(code.bytes,code.size,code.base,bindings,10,14);
+    if(begin&&end>begin&&(end-begin)%sizeof(int)==0&&
+       crd_mapped(module,begin,end-begin,false)){
+        crd_bindings=begin;crd_binding_count=(end-begin)/sizeof(int);
     }
-    crd_module=module;
-    crd_orbit=(CrdOrbitFn)entry;
-    api->Log("TOC CRD: verified 0.10.27; replay tracking compatibility ready.");
+    size_t toggle=FIND(toggle);
+    crd_toggle=DATA(toggle,10,14,sizeof(int));
+
+    // Both native callsites supply the yaw/pitch floats in XMM0/XMM1.
+    // Decode their relocated CALL targets; either surviving pattern suffices.
+    size_t orbit_mouse=FIND(orbit_mouse),orbit_keys=FIND(orbit_keys);
+    uintptr_t orbit=crd_agree(CALL(orbit_mouse,23,27),CALL(orbit_keys,26,30));
+    if(orbit)crd_orbit=(CrdOrbitFn)orbit;
+#undef CALL
+#undef DATA
+#undef FIND
+    free(code.bytes);
+    api->Log("TOC CRD: camera contracts tracking=%d highlight=%d tracked=%d return=%d Q/E=%d.",
+        crd_tracking!=0,crd_highlight!=0,crd_tracked_highlight!=0,crd_returning!=0,
+        crd_tracking&&crd_bindings&&crd_orbit);
+}
+static bool crd_flag(uintptr_t address){
+    unsigned char value=0;
+    return address&&read_at(address,&value,1)&&value!=0;
 }
 static CrdMode crd_mode(void){
     uintptr_t client,map;
-    if(!crd_module||!api->IsReplaying()||!context(&client,&map))return CRD_NONE;
-    unsigned char tracking,highlight,tracked_highlight,returning;
-    uintptr_t base=(uintptr_t)crd_module;
-    if(!read_at(base+0x6CFD0,&tracking,1)||!read_at(base+0x67F30,&highlight,1)||
-       !read_at(base+0x6D0AC,&tracked_highlight,1)||!read_at(base+0x6D0DC,&returning,1))
-        return CRD_NONE;
-    return crd_classify(true,tracking!=0,highlight!=0,tracked_highlight!=0,returning!=0);
+    if(!(crd_tracking||crd_highlight||crd_tracked_highlight||crd_returning)||
+       !api->IsReplaying()||!context(&client,&map))return CRD_NONE;
+    return crd_classify(true,crd_flag(crd_tracking),crd_flag(crd_highlight),
+        crd_flag(crd_tracked_highlight),crd_flag(crd_returning));
 }
 static bool crd_route_orbit(WPARAM key){
-    if(!crd_orbit||!api->IsGameFocused()||api->IsGameMenuOpen()||
+    if(!crd_orbit||!crd_bindings||!api->IsGameFocused()||api->IsGameMenuOpen()||
        crd_mode()!=CRD_TRACKING)return false;
-    int bindings[6];
-    if(!read_at((uintptr_t)crd_module+0x69398,bindings,sizeof bindings)||
-       !crd_unbound_key(bindings,(int)key))return false;
-    // CRD applies its own sensitivity. Matching TOC's exact turn animation
-    // and angle is a later stage, not a second camera writer in this MVP.
+    int binding;
+    // Do not duplicate CRD's polling of a key it already handles.
+    if(crd_toggle&&read_at(crd_toggle,&binding,sizeof binding)&&binding==(int)key)return false;
+    for(size_t i=0;i<crd_binding_count;++i){
+        if(!read_at(crd_bindings+i*sizeof binding,&binding,sizeof binding)||binding==(int)key)return false;
+    }
+    // CRD applies its own sensitivity. No second camera writer in this MVP.
     crd_orbit(key=='Q'?-45.0f:45.0f,0.0f);
     return true;
 }
