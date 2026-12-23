@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.59", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.60-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -111,8 +111,9 @@ static bool context(uintptr_t *client,uintptr_t *map){
         read_at(*client+0x7e208,&phase,4)&&phase==8&&
         read_at(*client+0x28,map,8)&&*map;
 }
+#include "crd_compat.h"
 static bool display_effects_active(void){
-    return enabled&&active;
+    return enabled&&active&&crd_mode()==CRD_NONE;
 }
 static bool input_allowed(HWND window){
     uintptr_t client,map,gui=0,manager=0,list=0,top=0,base=0;
@@ -163,7 +164,7 @@ static void hand_back_camera(void){
 }
 static bool activate(HWND window){
     uintptr_t client,map;
-    if(!input_allowed(window)||!context(&client,&map))return false;
+    if(crd_mode()!=CRD_NONE||!input_allowed(window)||!context(&client,&map))return false;
     if(active&&client==owner&&map==map_owner)return true;
     uintptr_t camera=client+camera_offset;
     float view[16],native_fov;unsigned char existing_free=0;
@@ -189,6 +190,41 @@ static bool activate(HWND window){
     QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&last_counter);
     log_text(3,"DK2 Tactical Orbit Camera: active; zoom-linked tilt and ground-plane panning.");
     return true;
+}
+// Yield without restoring the pre-TOC stock pose. On handback, adopt the
+// director's live pose, not the old manual camera or an unfinished turn.
+static bool crd_yielded,crd_resume;
+static uintptr_t crd_resume_client,crd_resume_map;
+static CrdMode crd_sync_ownership(void){
+    CrdMode mode=crd_mode();
+    if(mode!=CRD_NONE){
+        if(!crd_yielded){
+            crd_yielded=true;
+            crd_resume=active&&enabled;
+            crd_resume_client=owner;crd_resume_map=map_owner;
+            if(active){
+                bool held[256],middle=swallowed_middle;
+                memcpy(held,swallowed,sizeof held);
+                suspend_camera();
+                memcpy(swallowed,held,sizeof held);
+                swallowed_middle=middle;
+            }
+            api->Log("TOC CRD: director owns replay camera.");
+        }
+        if(!enabled)crd_resume=false;
+        return mode;
+    }
+    if(crd_yielded){
+        crd_yielded=false;
+        api->Log("TOC CRD: director released replay camera.");
+    }
+    if(crd_resume){
+        uintptr_t client,map;
+        if(!enabled||!context(&client,&map)||client!=crd_resume_client||map!=crd_resume_map)
+            crd_resume=false;
+        else if(hooked_window&&activate(hooked_window))crd_resume=false;
+    }
+    return CRD_NONE;
 }
 static float clamp_stock_zoom(float distance){
     return fminf(stock_max_height,fmaxf(stock_min_height,distance));
@@ -283,7 +319,7 @@ static void cancel_contact_framing(void){
 static bool pan_key(WPARAM k){return k=='W'||k=='A'||k=='S'||k=='D';}
 #include "window_bridge.h"
 
-static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
+static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp,CrdMode director){
     WNDPROC forward=original_proc;
     bool key_down=message==WM_KEYDOWN||message==WM_SYSKEYDOWN;
     bool key_up=message==WM_KEYUP||message==WM_SYSKEYUP;
@@ -296,7 +332,14 @@ static LRESULT CALLBACK rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
     if(key_up&&(wp==VK_MENU||wp==VK_LMENU||wp==VK_RMENU)&&rotating)release_drag();
     if(message==WM_KILLFOCUS||message==WM_CANCELMODE){release_drag();pan_velocity_x=pan_velocity_z=0;swallowed_middle=false;memset(swallowed,0,sizeof(swallowed));}
     bool alt=(GetKeyState(VK_MENU)&0x8000)!=0,control=(GetKeyState(VK_CONTROL)&0x8000)!=0;
-    if(input_allowed(window)){
+    if(director!=CRD_NONE){
+        // Keep all non-Q/E messages (including the original wheel delta)
+        // in the loader's chain. Never synthesize held keys or edit CRD settings.
+        if(director==CRD_TRACKING&&key_down&&(wp=='Q'||wp=='E')&&!alt&&!control&&
+           !(lp&((LPARAM)1<<30))&&input_allowed(window)&&crd_route_orbit(wp)){
+            swallowed[wp]=true;return 0;
+        }
+    }else if(input_allowed(window)){
         if(key_down&&wp<256&&camera_toggle_key>0&&wp==(WPARAM)camera_toggle_key&&
            !(lp&((LPARAM)1<<30))&&!alt&&!control&&!(GetKeyState(VK_SHIFT)&0x8000)&&
            activate(window)){
@@ -491,7 +534,7 @@ static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float 
 }
 static int projection_pre(DK2ML_Regs *regs,void *user){
     (void)user;
-    if(!projection_update_client||!enabled||!active||!regs->stack||
+    if(!projection_update_client||!enabled||!active||crd_mode()!=CRD_NONE||!regs->stack||
         DK2ML_Arg(regs,0)!=projection_update_client+camera_offset)return DK2ML_CALL_ORIGINAL;
     float n=DK2ML_ArgFloat(regs,4),f=DK2ML_ArgFloat(regs,5);
     // Use the authoritative final TOC pose/FOV, even if the native camera
@@ -530,6 +573,7 @@ static int window_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     if (forwarding_window ||
         (HWND)(uintptr_t)DK2ML_Arg(regs, 0) != hooked_window) return DK2ML_CALL_ORIGINAL;
+    CrdMode director=crd_sync_ownership();
     if(!enabled){
         hand_back_camera();
         return DK2ML_CALL_ORIGINAL;
@@ -542,7 +586,7 @@ static int window_pre(DK2ML_Regs *regs, void *user) {
     current_wp = (WPARAM)DK2ML_Arg(regs, 2);
     current_lp = (LPARAM)DK2ML_Arg(regs, 3);
     window_forwarded = false;
-    LRESULT result = rts_proc(hooked_window, current_message, current_wp, current_lp);
+    LRESULT result = rts_proc(hooked_window, current_message, current_wp, current_lp,director);
     if (window_forwarded) return DK2ML_CALL_ORIGINAL;
     regs->rax = (uint64_t)result;
     return DK2ML_SKIP_ORIGINAL;
@@ -557,8 +601,9 @@ static bool install_window_bridge(void) {
 
 static int camera_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
+    CrdMode director=crd_sync_ownership();
     if(!enabled)hand_back_camera();
-    regs->scratch[0] = enabled && camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
+    regs->scratch[0] = director==CRD_NONE && enabled && camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
     regs->scratch[1] = DK2ML_Arg(regs, 0);
     projection_update_client=regs->scratch[0]?(uintptr_t)regs->scratch[1]:0;
     projection_seen=false;
@@ -567,7 +612,7 @@ static int camera_pre(DK2ML_Regs *regs, void *user) {
 static void camera_post(DK2ML_Regs *regs, void *user) {
     (void)user;
     projection_update_client=0;
-    if (enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1],true);
+    if (crd_sync_ownership()==CRD_NONE && enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1],true);
     projection_seen=false;
 }
 // The scene copies the tactical camera at render entry. Keep the locked
@@ -580,13 +625,15 @@ static bool owns_locked_camera(uintptr_t client){
 static int locked_render_pre(DK2ML_Regs *regs, void *user){
     (void)user;
     uintptr_t client=(uintptr_t)DK2ML_Arg(regs,0);
+    CrdMode director=crd_sync_ownership();
     if(!enabled)hand_back_camera();
-    else if(owns_locked_camera(client))camera_finish(client,false);
+    else if(director==CRD_NONE&&owns_locked_camera(client))camera_finish(client,false);
     return DK2ML_CALL_ORIGINAL;
 }
 static void frame(const DK2ML_Event *event, void *user) {
     (void)event; (void)user;
     hooked_window = (HWND)api->GetGameWindow();
+    (void)crd_sync_ownership();
     if(!enabled)hand_back_camera();
     else if(!outside_editor())suspend_camera();
 }
@@ -1038,9 +1085,11 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
         !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40,0x184e00,0x19b740), locked_render_pre, NULL) ||
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
+    if(camera_116&&api->Subscribe(DK2ML_EVENT_PLUGINS_LOADED,crd_plugins_loaded,NULL)!=DK2ML_OK)
+        api->Log("TOC CRD: discovery unavailable; standalone camera unchanged.");
     install_fog_coverage();
     install_ao_rendering();
     shared_settings.draw=draw_camera_settings;
-    api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
+    api->Log("Ready: Tactical Orbit Camera 1.0.60-dev controls and contact-pan integration on %u.",version);
     return 0;
 }

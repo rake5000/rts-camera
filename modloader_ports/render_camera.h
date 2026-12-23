@@ -15,7 +15,7 @@ static _Thread_local _Alignas(16) unsigned char render_cull_copy[RENDER_CAMERA_C
 static _Thread_local uintptr_t render_cull_owner;
 static uintptr_t render_mission_camera(void){
     uintptr_t client,map;unsigned char freelook=0;
-    if(!enabled||!active||!context(&client,&map)||client!=owner||map!=map_owner||
+    if(!enabled||!active||crd_mode()!=CRD_NONE||!context(&client,&map)||client!=owner||map!=map_owner||
         !read_at(client+freelook_offset,&freelook,1)||freelook)return 0;
     return client+camera_offset;
 }

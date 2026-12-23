@@ -15,6 +15,12 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 - Replay: preserve 1.5 s default/free switch, 2.1 s Q/E turns (1.4 s with Shift), 55% keyboard pan target speed, 3.5 response, velocity continuity on reversal, and replay yaw/pitch/zoom easing. Reset replay velocities on activation, suspension, blocked input and exit from replay. Contact pan lasts 1.5 s in replay versus 0.45 s live.
 - Preserve IsGameMenuOpen gating in modern builds, independent mouse-pan option registration, and the recovered 1.13/1.12 layout guards.
 
+## CRD Stage 1 (DK2 1.16)
+- With CRD 0.10.27 exact DLL loaded, verify startup recognition. With CRD absent or a different binary, TOC standalone behavior remains unchanged.
+- Replay with tracking on: Q/E adjusts orbit using CRD sensitivity, no duplicated input for already bound keys; wheel zoom passes through and automatic squad tracking remains active. CRD standalone highlights retain framing through the return, with tracking on and off.
+- Toggle tracking via Numpad 0 and CRD menu, including while TOC was turning or dragging; TOC never restores its old pre-director pose. When ownership returns, TOC adopts the live pose and old motion does not resume. Check pause, seek/restart, map exit, disabled TOC and menu/focus gating.
+- CRD owns its own projection/rendering during tracking and highlights. TOC's normal camera and rendering corrections resume outside CRD ownership. No CRD config edits, synthetic keys, or upstream hooks.
+
 ## Visual behavior
 
 - Adaptive projection: repair reversed positive native clip ranges before native SetProjectionPerspective, preserve native near unless camera height is below stock minimum, and extend far according to map extent and final pose. Repeated render-entry refresh must not grow far or further reduce near at a fixed pose. Verify SSAO, 3/180 m extremes, shallow tilt, large maps, both views, transitions and return to stock.
