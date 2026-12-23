@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.62-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.63-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -162,18 +162,31 @@ static void hand_back_camera(void){
     }
     suspend_camera();
 }
-static bool activate(HWND window){
+typedef struct {
+    float x,z,yaw,zoom,pitch,fov;
+    bool valid;
+} CrdHandoffPose;
+static CrdHandoffPose crd_last_tracking;
+static void camera_finish(uintptr_t client,bool from_update);
+static bool activate_with_pose(HWND window,const CrdHandoffPose *handoff){
     uintptr_t client,map;
     if(crd_mode()!=CRD_NONE||!input_allowed(window)||!context(&client,&map))return false;
-    if(active&&client==owner&&map==map_owner)return true;
+    if(!handoff&&active&&client==owner&&map==map_owner)return true;
     uintptr_t camera=client+camera_offset;
     float view[16],native_fov;unsigned char existing_free=0;
     if(!read_at(client+freelook_offset,&existing_free,1)||existing_free||
-        !read_at(camera,&stock_pose,sizeof(stock_pose))||!read_at(camera+0x30,view,sizeof(view))||
-        !read_at(camera+fov_offset,&native_fov,4))return false;
-    if(!isfinite(native_fov)||native_fov<=1||native_fov>=170||
-        !rts_adopt_pose(stock_pose.actual_position,view+8,stock_pose.angles[1],
-                        &anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
+        !read_at(camera,&stock_pose,sizeof(stock_pose)))return false;
+    if(handoff){
+        anchor_x=handoff->x;anchor_z=handoff->z;
+        yaw=handoff->yaw;zoom=handoff->zoom;pitch=handoff->pitch;
+        native_fov=handoff->fov;
+    }else{
+        if(!read_at(camera+0x30,view,sizeof(view))||
+           !read_at(camera+fov_offset,&native_fov,4)||
+           !isfinite(native_fov)||native_fov<=1||native_fov>=170||
+           !rts_adopt_pose(stock_pose.actual_position,view+8,stock_pose.angles[1],
+                           &anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
+    }
     if(!read_at(camera+112,&stock_min_height,4)||!read_at(camera+bounds_offset+16,&stock_max_height,4)||
        !isfinite(stock_min_height)||!isfinite(stock_max_height)||stock_max_height<stock_min_height)return false;
     locked_view=false;
@@ -191,15 +204,34 @@ static bool activate(HWND window){
     log_text(3,"DK2 Tactical Orbit Camera: active; zoom-linked tilt and ground-plane panning.");
     return true;
 }
-// Yield without restoring the pre-TOC stock pose. On handback, adopt the
-// director's live pose, not the old manual camera or an unfinished turn.
+static bool activate(HWND window){return activate_with_pose(window,NULL);}
+// CRD can restore a pre-tracking camera before its tracking latch clears.
+// Keep the most recent completed tracking pose, not the restored one.
 static bool crd_yielded,crd_resume;
 static uintptr_t crd_resume_client,crd_resume_map;
+static void crd_capture_tracking_pose(uintptr_t client){
+    uintptr_t current,map;
+    if(!crd_resume||!context(&current,&map)||client!=current||
+       client!=crd_resume_client||map!=crd_resume_map)return;
+    uintptr_t camera=client+camera_offset;
+    float eye[3],back[3],native_yaw;
+    CrdHandoffPose pose={0};
+    if(read_at(camera+0x18,eye,sizeof eye)&&
+       read_at(camera+0x50,back,sizeof back)&&
+       read_at(camera+0x28,&native_yaw,sizeof native_yaw)&&
+       read_at(camera+fov_offset,&pose.fov,sizeof pose.fov)&&
+       isfinite(pose.fov)&&pose.fov>1&&pose.fov<170&&
+       rts_adopt_pose(eye,back,native_yaw,&pose.x,&pose.z,&pose.yaw,&pose.zoom,&pose.pitch)){
+        pose.valid=true;
+        crd_last_tracking=pose;
+    }
+}
 static CrdMode crd_sync_ownership(void){
     CrdMode mode=crd_mode();
     if(mode!=CRD_NONE){
         if(!crd_yielded){
             crd_yielded=true;
+            crd_last_tracking.valid=false;
             crd_resume=active&&enabled;
             crd_resume_client=owner;crd_resume_map=map_owner;
             if(active){
@@ -211,7 +243,10 @@ static CrdMode crd_sync_ownership(void){
             }
             api->Log("TOC CRD: director owns replay camera.");
         }
-        if(!enabled)crd_resume=false;
+        // A standalone highlight has its own return blend; never replace it
+        // with a stale tracking shot.
+        if(mode==CRD_HIGHLIGHT)crd_last_tracking.valid=false;
+        if(!enabled){crd_resume=false;crd_last_tracking.valid=false;}
         return mode;
     }
     if(crd_yielded){
@@ -220,9 +255,19 @@ static CrdMode crd_sync_ownership(void){
     }
     if(crd_resume){
         uintptr_t client,map;
-        if(!enabled||!context(&client,&map)||client!=crd_resume_client||map!=crd_resume_map)
-            crd_resume=false;
-        else if(hooked_window&&activate(hooked_window))crd_resume=false;
+        if(!enabled||!context(&client,&map)||client!=crd_resume_client||map!=crd_resume_map){
+            crd_resume=false;crd_last_tracking.valid=false;
+        }else if(hooked_window){
+            const CrdHandoffPose *pose=api->IsReplaying()&&crd_last_tracking.valid?&crd_last_tracking:NULL;
+            if(activate_with_pose(hooked_window,pose)){
+                crd_resume=false;
+                crd_last_tracking.valid=false;
+                if(pose){
+                    camera_finish(client,false);
+                    api->Log("TOC CRD: adopted last tracking pose.");
+                }
+            }
+        }
     }
     return CRD_NONE;
 }
@@ -612,7 +657,10 @@ static int camera_pre(DK2ML_Regs *regs, void *user) {
 static void camera_post(DK2ML_Regs *regs, void *user) {
     (void)user;
     projection_update_client=0;
-    if (crd_sync_ownership()==CRD_NONE && enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1],true);
+    CrdMode director=crd_sync_ownership();
+    // This post-hook follows CRD's own UpdateCamera post-hook.
+    if(director==CRD_TRACKING)crd_capture_tracking_pose((uintptr_t)regs->scratch[1]);
+    else if(director==CRD_NONE && enabled && regs->scratch[0] && outside_editor()) camera_finish((uintptr_t)regs->scratch[1],true);
     projection_seen=false;
 }
 // The scene copies the tactical camera at render entry. Keep the locked
@@ -1090,7 +1138,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
     install_fog_coverage();
     install_ao_rendering();
     shared_settings.draw=draw_camera_settings;
-    api->Log("Tactical Orbit Camera 1.0.62-dev");
+    api->Log("Tactical Orbit Camera 1.0.63-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
