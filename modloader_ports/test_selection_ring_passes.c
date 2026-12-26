@@ -188,6 +188,58 @@ int main(void){
  // The locked view and return retain the same map anchor and camera owner.
  assert(camera_toggle_key==VK_CAPITAL);
  active=true;owner=(uintptr_t)client;map_owner=123;
+ // Exercise the real 3D marker hooks, including a shared list entry and
+ // the disabled option. Batch prep must affect transforms only until post.
+ {
+  unsigned char lists[2][24]={0},objects[3][176]={0},templates[3][608]={0};
+  unsigned char originals[3][176];
+  uintptr_t solid[3]={(uintptr_t)objects[0],(uintptr_t)objects[1],(uintptr_t)objects[2]};
+  uintptr_t blend[2]={(uintptr_t)objects[0],(uintptr_t)objects[1]};
+  int32_t n=3;uintptr_t list_ptr=(uintptr_t)solid;
+  memcpy(lists[0],&n,4);memcpy(lists[0]+8,&list_ptr,8);memcpy(lists[0]+16,&n,4);
+  n=2;list_ptr=(uintptr_t)blend;
+  memcpy(lists[1],&n,4);memcpy(lists[1]+8,&list_ptr,8);memcpy(lists[1]+16,&n,4);
+  strcpy((char*)templates[0],"data/models/fx/token_diamond.khm");
+  strcpy((char*)templates[0]+196,"data/textures/gui_ingame/token_reinforcements_enemy.dds");
+  strcpy((char*)templates[1],"data/models/fx/token_diamond_outline.khm");
+  strcpy((char*)templates[1]+196,"data/textures/gui_ingame/zone_objective.dds");
+  strcpy((char*)templates[2],"data/models/fx/token_diamond.khm");
+  strcpy((char*)templates[2]+196,"data/textures/gui_ingame/other_icon.dds");
+  float tr[12]={2,0,0,17,0,1.5f,0,2.006f,0,0,3,23};
+  for(unsigned i=0;i<3;++i){
+   memset(objects[i],0xa7,sizeof objects[i]);
+   uintptr_t source=(uintptr_t)templates[i];
+   memcpy(objects[i]+160,&source,8);memcpy(objects[i]+56,tr,sizeof tr);
+  }
+  memcpy(originals,objects,sizeof objects);
+  marker_render_lists=(uintptr_t)lists;
+  marker_list_stride=24;marker_list_capacity=0;marker_list_data=8;marker_list_count=16;
+  marker_render_passes[0]=0;marker_render_passes[1]=1;
+  marker_template_offset=160;marker_model_offset=0;marker_diffuse_offset=196;
+  marker_transform_offset=56;marker_camera_offset=256;marker_view_offset=48;
+  for(int heading=45;heading<360;heading+=45){
+   float a=heading*0.017453292519943295f;
+   float view[16]={cosf(a),0,-sinf(a),0};
+   memcpy(renderer+marker_camera_offset+marker_view_offset,view,sizeof view);
+   DK2ML_Regs reg={0};reg.rcx=(uintptr_t)renderer;
+   marker_batch_pre(&reg,NULL);assert(reg.scratch[0]);
+   for(unsigned i=0;i<2;++i){
+    float out[12];memcpy(out,objects[i]+56,sizeof out);
+    assert(fabsf(out[0]-2*cosf(a))<.0001f&&fabsf(out[8]+2*sinf(a))<.0001f);
+    assert(out[3]==tr[3]&&out[7]==tr[7]&&out[11]==tr[11]);
+    assert(!memcmp(objects[i],originals[i],56));
+    assert(!memcmp(objects[i]+104,originals[i]+104,72));
+   }
+   assert(!memcmp(objects[2],originals[2],sizeof objects[2]));
+   marker_batch_post(&reg,NULL);
+   assert(!reg.scratch[0]&&!memcmp(objects,originals,sizeof objects));
+   keep_icons_upright=false;marker_batch_pre(&reg,NULL);
+   assert(!reg.scratch[0]&&!memcmp(objects,originals,sizeof objects));
+   marker_batch_post(&reg,NULL);keep_icons_upright=true;
+  }
+  marker_render_lists=0;
+ }
+ puts("PASS: native reinforcement marker body and outline rotate only for the native batch, restore all original bytes, and respect Keep icons upright");
  // Exercise the real projection pre-hook, including a reversed native
  // range, and confirm unrelated projection calls cannot inherit it.
  uintptr_t mission=(uintptr_t)client+camera_offset;
