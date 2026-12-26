@@ -82,40 +82,4 @@ static inline void upright_position(float position[3], const float anchor[3], fl
     position[0] = anchor[0] + cosf(radians) * x + sinf(radians) * z;
     position[2] = anchor[2] - sinf(radians) * x + cosf(radians) * z;
 }
-// Native briefing intel tokens are flat 3D meshes, not RenderObject2D quads.
-static inline bool marker_name_is(const char *path,const char *name) {
-    const char *base=path;
-    for(const char *p=path;*p;++p)if(*p=='/'||*p=='\\')base=p+1;
-    while(*base&&*name){
-        unsigned char a=(unsigned char)*base++,b=(unsigned char)*name++;
-        if(a>='A'&&a<='Z')a=(unsigned char)(a+('a'-'A'));
-        if(a!=b)return false;
-    }
-    return !*base&&!*name;
-}
-static inline bool upright_native_marker(const char *model,const char *texture) {
-    if(marker_name_is(model,"token_diamond.khm"))
-        return marker_name_is(texture,"token_reinforcements_enemy.dds")||
-               marker_name_is(texture,"token_reinforcements_friendly.dds");
-    return marker_name_is(model,"token_diamond_outline.khm")&&
-           marker_name_is(texture,"zone_objective.dds");
-}
-// Matrix3x4 stores three rows, with translation in column 3. Rotate its
-// horizontal basis to the live camera's right, preserving scale, pitch,
-// position and every other render field. The operation is absolute, so
-// duplicated render-list entries cannot accumulate a rotation.
-static inline bool upright_marker_matrix(float tr[12],const float view[16]) {
-    for(unsigned i=0;i<12;++i)if(!isfinite(tr[i]))return false;
-    float old_len=hypotf(tr[0],tr[8]),right_len=hypotf(view[0],view[2]);
-    if(!isfinite(old_len)||!isfinite(right_len)||old_len<0.00001f||right_len<0.00001f)return false;
-    float ox=tr[0]/old_len,oz=tr[8]/old_len;
-    float rx=view[0]/right_len,rz=view[2]/right_len;
-    float c=ox*rx+oz*rz,s=ox*rz-oz*rx;
-    if(fabsf(s)<0.000001f&&c>0.999999f)return false;
-    for(unsigned i=0;i<3;++i) {
-        float x=tr[i],z=tr[i+8];
-        tr[i]=c*x-s*z;tr[i+8]=s*x+c*z;
-    }
-    return true;
-}
 #endif

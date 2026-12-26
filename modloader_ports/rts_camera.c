@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.66-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.64", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -717,7 +717,6 @@ static void frame(const DK2ML_Event *event, void *user) {
     else if(!outside_editor())suspend_camera();
 }
 static bool keep_icons_upright = true;
-#include "native_marker_upright.h"
 static _Thread_local bool inside_letter_batch;
 static int render_origin_offset, render_quad_offset, render_dirty_offset;
 
@@ -853,7 +852,7 @@ static void draw_camera_settings(void) {
     if(imgui_checkbox("Trooper status icons at feet",&status_at_feet))status_position_changed(NULL,NULL);
     if (imgui_checkbox("Keep icons upright", &keep_icons_upright))
         upright_changed(NULL, NULL);
-    imgui_text("Upright waypoint symbols, deployment portraits and reinforcement markers.");
+    imgui_text("Upright waypoint symbols and deployment portraits.");
 }
 static int letter_batch_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
@@ -945,7 +944,7 @@ static bool install_upright_icons(void) {
     option.structSize = sizeof(option);
     option.type = DK2ML_OPTION_BOOL;
     option.label = "Keep icons upright";
-    option.tooltip = "Keeps waypoint symbols, deployment portraits and native reinforcement markers upright during camera rotation.";
+    option.tooltip = "Keeps waypoint go-code letters and action symbols upright during camera rotation.";
     option.value = &keep_icons_upright;
     option.onChange = upright_changed;
     DK2ML_Option placement=option;
@@ -1167,11 +1166,10 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
     if(camera_116&&api->Subscribe(DK2ML_EVENT_PLUGINS_LOADED,crd_plugins_loaded,NULL)!=DK2ML_OK)
         api->Log("TOC CRD: discovery unavailable; standalone camera unchanged.");
-    install_native_marker_upright();
     install_fog_coverage();
     install_ao_rendering();
     shared_settings.draw=draw_camera_settings;
-    api->Log("Tactical Orbit Camera 1.0.66-dev");
+    api->Log("Tactical Orbit Camera 1.0.64");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

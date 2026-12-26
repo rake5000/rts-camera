@@ -137,24 +137,5 @@ int main(void) {
                 assert(rts_ground_hit_tilt(anchor[0],anchor[2],heading,zoom,tilt,1920,1080,960,540,hit));
                 assert(fabsf(hit[0]-anchor[0])<0.003f&&fabsf(hit[1]-anchor[2])<0.003f);
             }
-    assert(upright_native_marker("data/models/fx/token_diamond.khm","data/textures/gui_ingame/token_reinforcements_enemy.dds"));
-    assert(upright_native_marker("data\\models\\fx\\TOKEN_DIAMOND.KHM","token_reinforcements_friendly.dds"));
-    assert(upright_native_marker("token_diamond_outline.khm","zone_objective.dds"));
-    assert(!upright_native_marker("token_diamond.khm","another_icon.dds"));
-    assert(!upright_native_marker("different_model.khm","token_reinforcements_enemy.dds"));
-    assert(!upright_native_marker("token_diamond_outline.khm","different_texture.dds"));
-    for(int original=0;original<360;original+=30)for(int heading=0;heading<360;heading+=15){
-        float a=original*0.017453292519943295f,b=heading*0.017453292519943295f;
-        float tr[12]={2*cosf(a),0,3*sinf(a),17, 0,1.5f,0,2.006f, -2*sinf(a),0,3*cosf(a),23};
-        float view[16]={cosf(b),0,-sinf(b),0};
-        (void)upright_marker_matrix(tr,view);
-        assert(close_to(tr[0],2*cosf(b))&&close_to(tr[8],-2*sinf(b)));
-        assert(close_to(tr[2],3*sinf(b))&&close_to(tr[10],3*cosf(b)));
-        assert(tr[3]==17&&tr[7]==2.006f&&tr[11]==23&&tr[5]==1.5f);
-        assert(!upright_marker_matrix(tr,view));
-    }
-    float invalid[12]={1,0,0,3,0,1,0,4,0,0,1,5},original_tr[12],zero_view[16]={0};
-    memcpy(original_tr,invalid,sizeof invalid);
-    assert(!upright_marker_matrix(invalid,zero_view)&&!memcmp(invalid,original_tr,sizeof invalid));
     return 0;
 }
