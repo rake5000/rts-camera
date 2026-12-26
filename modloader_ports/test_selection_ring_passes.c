@@ -35,6 +35,9 @@ static void test_fog_get_bool(GLenum name,GLboolean *out){(void)name;*out=GL_FAL
 #include <assert.h>
 #include <stdlib.h>
 static void quiet(const char *format,...){(void)format;}
+static const void *marker_test_texture(const void *manager,unsigned slot){
+ return slot>=1&&slot<=3?(const unsigned char *)manager+(slot-1)*608:NULL;
+}
 static void fake_projection(void *camera,float w,float h,float fov,float n,float f){
  (void)w;(void)h;
  memcpy((unsigned char*)camera+fov_offset,&fov,4);
@@ -188,17 +191,9 @@ int main(void){
  // The locked view and return retain the same map anchor and camera owner.
  assert(camera_toggle_key==VK_CAPITAL);
  active=true;owner=(uintptr_t)client;map_owner=123;
- // Exercise the real 3D marker hooks, including a shared list entry and
- // the disabled option. Batch prep must affect transforms only until post.
+ // The native RenderSceneUI path draws these meshes individually.
  {
-  unsigned char lists[2][24]={0},objects[3][176]={0},templates[3][608]={0};
-  unsigned char originals[3][176];
-  uintptr_t solid[3]={(uintptr_t)objects[0],(uintptr_t)objects[1],(uintptr_t)objects[2]};
-  uintptr_t blend[2]={(uintptr_t)objects[0],(uintptr_t)objects[1]};
-  int32_t n=3;uintptr_t list_ptr=(uintptr_t)solid;
-  memcpy(lists[0],&n,4);memcpy(lists[0]+8,&list_ptr,8);memcpy(lists[0]+16,&n,4);
-  n=2;list_ptr=(uintptr_t)blend;
-  memcpy(lists[1],&n,4);memcpy(lists[1]+8,&list_ptr,8);memcpy(lists[1]+16,&n,4);
+  unsigned char objects[3][176]={0},templates[3][608]={0},originals[3][176];
   strcpy((char*)templates[0],"data/models/fx/token_diamond.khm");
   strcpy((char*)templates[0]+196,"data/textures/gui_ingame/token_reinforcements_enemy.dds");
   strcpy((char*)templates[1],"data/models/fx/token_diamond_outline.khm");
@@ -212,34 +207,54 @@ int main(void){
    memcpy(objects[i]+160,&source,8);memcpy(objects[i]+56,tr,sizeof tr);
   }
   memcpy(originals,objects,sizeof objects);
-  marker_render_lists=(uintptr_t)lists;
-  marker_list_stride=24;marker_list_capacity=0;marker_list_data=8;marker_list_count=16;
-  marker_render_passes[0]=0;marker_render_passes[1]=1;
   marker_template_offset=160;marker_model_offset=0;marker_diffuse_offset=196;
   marker_transform_offset=56;marker_camera_offset=256;marker_view_offset=48;
+  marker_get_texture=NULL;
+  // Generated UI objects without a source template still expose the mesh
+  // index count and the texture actually submitted to the shader.
+  {
+   unsigned char geometry[3][288]={0},textures[3][608]={0},fallback[3][176]={0};
+   uintptr_t manager=(uintptr_t)textures;
+   strcpy((char*)textures[0]+88,"data/textures/gui_ingame/token_reinforcements_enemy.dds");
+   strcpy((char*)textures[1]+88,"data/textures/gui_ingame/zone_objective.dds");
+   strcpy((char*)textures[2]+88,"data/textures/gui_ingame/unrelated.dds");
+   marker_texture_manager_slot=(uintptr_t)&manager;marker_get_texture=marker_test_texture;
+   marker_texture_offset=40;marker_geometry_offset=0;marker_element_offset=284;marker_texture_name_offset=88;
+   for(unsigned i=0;i<3;i++){
+    uintptr_t mesh=(uintptr_t)geometry[i];uint32_t slot=i+1,count=i==0?6:24;
+    memcpy(fallback[i],&mesh,8);memcpy(fallback[i]+40,&slot,4);memcpy(geometry[i]+284,&count,4);
+   }
+   assert(marker_object_kind((uintptr_t)fallback[0])==1);
+   assert(marker_object_kind((uintptr_t)fallback[1])==2);
+   assert(marker_object_kind((uintptr_t)fallback[2])==0);
+   uint32_t wrong=12;memcpy(geometry[1]+284,&wrong,4);
+   assert(marker_object_kind((uintptr_t)fallback[1])==0);
+   marker_get_texture=NULL;marker_texture_manager_slot=0;
+  }
   for(int heading=45;heading<360;heading+=45){
    float a=heading*0.017453292519943295f;
    float view[16]={cosf(a),0,-sinf(a),0};
    memcpy(renderer+marker_camera_offset+marker_view_offset,view,sizeof view);
-   DK2ML_Regs reg={0};reg.rcx=(uintptr_t)renderer;
-   marker_batch_pre(&reg,NULL);assert(reg.scratch[0]);
-   for(unsigned i=0;i<2;++i){
-    float out[12];memcpy(out,objects[i]+56,sizeof out);
-    assert(fabsf(out[0]-2*cosf(a))<.0001f&&fabsf(out[8]+2*sinf(a))<.0001f);
-    assert(out[3]==tr[3]&&out[7]==tr[7]&&out[11]==tr[11]);
-    assert(!memcmp(objects[i],originals[i],56));
-    assert(!memcmp(objects[i]+104,originals[i]+104,72));
+   for(unsigned i=0;i<3;++i){
+    DK2ML_Regs reg={0};reg.rcx=(uintptr_t)renderer;reg.rdx=(uintptr_t)objects[i];
+    marker_draw_pre(&reg,NULL);
+    if(i<2){
+     assert(reg.scratch[0]);
+     float out[12];memcpy(out,objects[i]+56,sizeof out);
+     assert(fabsf(out[0]-2*cosf(a))<.0001f&&fabsf(out[8]+2*sinf(a))<.0001f);
+     assert(out[3]==tr[3]&&out[7]==tr[7]&&out[11]==tr[11]);
+     assert(!memcmp(objects[i],originals[i],56));
+     assert(!memcmp(objects[i]+104,originals[i]+104,72));
+    }else assert(!reg.scratch[0]&&!memcmp(objects[i],originals[i],176));
+    marker_draw_post(&reg,NULL);
+    assert(!reg.scratch[0]&&!memcmp(objects,originals,sizeof objects));
+    keep_icons_upright=false;marker_draw_pre(&reg,NULL);
+    assert(!reg.scratch[0]&&!memcmp(objects,originals,sizeof objects));
+    marker_draw_post(&reg,NULL);keep_icons_upright=true;
    }
-   assert(!memcmp(objects[2],originals[2],sizeof objects[2]));
-   marker_batch_post(&reg,NULL);
-   assert(!reg.scratch[0]&&!memcmp(objects,originals,sizeof objects));
-   keep_icons_upright=false;marker_batch_pre(&reg,NULL);
-   assert(!reg.scratch[0]&&!memcmp(objects,originals,sizeof objects));
-   marker_batch_post(&reg,NULL);keep_icons_upright=true;
   }
-  marker_render_lists=0;
  }
- puts("PASS: native reinforcement marker body and outline rotate only for the native batch, restore all original bytes, and respect Keep icons upright");
+ puts("PASS: native reinforcement marker body and outline rotate only for the direct draw, restore all original bytes, and respect Keep icons upright");
  // Exercise the real projection pre-hook, including a reversed native
  // range, and confirm unrelated projection calls cannot inherit it.
  uintptr_t mission=(uintptr_t)client+camera_offset;
