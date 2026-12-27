@@ -2,17 +2,23 @@
 #define DK2_RTS_MATH_H
 #include <math.h>
 #include <stdbool.h>
-#define RTS_MIN_DISTANCE 3.0f
+#define RTS_MIN_DISTANCE 0.0f
 #define RTS_TILT_NEAR_DISTANCE 15.0f
 #define RTS_TILT_FAR_DISTANCE 180.0f
 #define RTS_MAX_DISTANCE 300.0f
 #define RTS_FOV 45.0f
 static inline float rts_clamp_zoom(float d){return fminf(RTS_MAX_DISTANCE,fmaxf(RTS_MIN_DISTANCE,d));}
+static inline float rts_wheel_zoom(float distance,float steps){
+    // Shift the wheel scale near zero so it can reach zero and move away again.
+    float scale=distance<3.0f?(distance+1.0f)*0.75f:distance;
+    float requested=scale*powf(0.85f,steps);
+    return rts_clamp_zoom(requested<3.0f?requested/0.75f-1.0f:requested);
+}
 // Adaptive projection policy inspired by Gabriel's MIT-licensed Free Camera
 // (gabrweu/doorkickers-freecamera, CameraLimits.cpp and Freecam.cpp).
 // See the third-party notice in LICENSE. TOC keeps its own orbit/view update.
 // Bounds are {min.x,min.y,min.z,max.x,max.y,max.z}; Y is the zoom range,
-// not terrain height. The TOC pivot is on the world ground plane (Y=0).
+// not terrain height.
 static inline bool rts_adaptive_clip(const float eye[3],float pitch,float fov,
     float stock_min_height,const float *bounds,float *near_plane,float *far_plane){
     if(!isfinite(*near_plane)||!isfinite(*far_plane)||*near_plane<=0||
@@ -154,7 +160,7 @@ static inline void rts_pan(float *x,float *z,float yaw,float forward,float right
     *z+=(-cosf(y)*forward-sinf(y)*right)*distance;
 }
 static inline bool rts_ground_hit_with_height(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float pivot_height,float min_height,bool bounded,float hit[2]){
-    if(width<1||height<1||!isfinite(distance)||distance<=0||!isfinite(fov)||fov<=1||fov>=170)return false;
+    if(width<1||height<1||!isfinite(distance)||distance<0||!isfinite(fov)||fov<=1||fov>=170)return false;
     float eye[3];rts_raised_pose(x,z,yaw,distance,pitch,pivot_height,min_height,eye);
     float y=yaw*0.017453292519943295f,p=pitch*0.017453292519943295f;
     float sy=sinf(y),cy=cosf(y),sp=sinf(p),cp=cosf(p);

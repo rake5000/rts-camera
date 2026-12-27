@@ -63,7 +63,9 @@ int main(void){
     assert(near(rts_pitch(3),-75));assert(near(rts_pitch(9),-75));assert(near(rts_pitch(12),-75));assert(near(rts_pitch(15),-75));assert(near(rts_pitch(180),-85));
     assert(rts_pitch(60)<rts_pitch(30)&&rts_pitch(120)<rts_pitch(60));
     assert(near(rts_pitch(300),-85));
-    assert(rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==300);
+    assert(rts_clamp_zoom(-1)==0&&rts_clamp_zoom(1)==1&&rts_clamp_zoom(999)==300);
+    assert(rts_wheel_zoom(1,10)==0&&rts_wheel_zoom(0,-1)>0);
+    assert(near(rts_wheel_zoom(30,1),25.5f));
     // Adaptive depth range: normal overhead AO retains native near; near is
     // reduced only below stock height; repair reversed native ranges.
     {
@@ -258,7 +260,7 @@ int main(void){
     assert(near(raised_eye[1],2));
     rts_raised_pose(0,0,0,40,5,2,2,raised_eye);
     assert(near(raised_eye[1],2));
-    assert(rts_ground_hit_with_height(0,0,0,40,0,45,1920,1080,960,540,0,0,true,narrow));
+    assert(rts_ground_hit_with_height(0,0,0,0,0,45,1920,1080,960,540,0,0,true,narrow));
     // Extend a turn halfway through, crossing the yaw wrap boundary.
     float incoming;
     float first=rts_turn_travel(45,0.75f,0,0.5f,&incoming);
