@@ -202,11 +202,11 @@ int main(void){
         assert(near(held[0],10)&&near(held[1],20));
     }
     float ya=0,yb=0,ta=0,tb=0;
-    for(int i=0;i<10;++i)rts_drag_target(&ya,&ta,60,1,1);
-    rts_drag_target(&yb,&tb,60,10,10);
+    for(int i=0;i<10;++i)rts_drag_target(&ya,&ta,60,1,1,5);
+    rts_drag_target(&yb,&tb,60,10,10,5);
     assert(near(ya,yb)&&near(ta,tb));
     assert(near(ya,-3.5f)&&near(ta,-2.5f));
-    assert(rts_clamp_pitch(-100)==-90&&rts_clamp_pitch(-10)==-25);
+    assert(rts_clamp_pitch(-100,5)==-90&&rts_clamp_pitch(10,5)==5);
     float heading=0;for(int i=0;i<8;++i)heading=rts_wrap(heading+45);
     assert(near(heading,0));
     assert(near(rts_wrap(170+45),-145));
@@ -236,7 +236,7 @@ int main(void){
         rts_pose_tilt(ax,az,adopted_yaw,distance,adopted_pitch,reconstructed);
         for(int axis=0;axis<3;++axis)assert(near(native_eye[axis],reconstructed[axis]));
         float offset=adopted_pitch-rts_pitch(distance);
-        assert(near(rts_clamp_pitch(rts_pitch(distance)+offset),adopted_pitch));
+        assert(near(rts_clamp_pitch(rts_pitch(distance)+offset,5),adopted_pitch));
     }
     // Picking uses the inherited native lens, including away from screen center.
     float narrow[2],wide[2];
@@ -248,6 +248,10 @@ int main(void){
     float bad_eye[3]={0,0,0},bad_back[3]={0,0,1},ax,az,ay,ad,ap;
     assert(!rts_adopt_pose(bad_eye,bad_back,0,&ax,&az,&ay,&ad,&ap));
     assert(!rts_ground_hit_lens(0,0,0,40,-90,NAN,1920,1080,960,540,narrow));
+    assert(rts_ground_hit_with_height(0,0,0,40,5,45,1920,1080,960,400,2,true,narrow));
+    assert(rts_ground_hit_with_height(0,0,0,40,5,45,1920,1080,960,680,2,true,wide));
+    assert(!near(narrow[1],wide[1]));
+    assert(rts_ground_hit_with_height(0,0,0,40,0,45,1920,1080,960,540,0,true,narrow));
     // Extend a turn halfway through, crossing the yaw wrap boundary.
     float incoming;
     float first=rts_turn_travel(45,0.75f,0,0.5f,&incoming);

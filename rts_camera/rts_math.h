@@ -114,7 +114,7 @@ static inline float rts_key_turn_duration(float delta,float incoming_speed,bool 
     if(incoming_speed*delta>0)duration=fminf(duration,1.5f*fabsf(delta/incoming_speed));
     return duration;
 }
-static inline float rts_clamp_pitch(float pitch){return fminf(-25,fmaxf(-90,pitch));}
+static inline float rts_clamp_pitch(float pitch,float highest){return fminf(highest,fmaxf(-90,pitch));}
 // Adopt the rendered native eye and backward view axis without changing framing.
 static inline bool rts_adopt_pose(const float eye[3],const float back[3],float fallback_yaw,
     float *x,float *z,float *heading,float *distance,float *pitch){
@@ -130,10 +130,10 @@ static inline bool rts_adopt_pose(const float eye[3],const float back[3],float f
         rts_wrap(atan2f(back[0],back[2])*57.29577951308232f):rts_wrap(fallback_yaw);
     return isfinite(*x)&&isfinite(*z)&&isfinite(*heading)&&isfinite(*distance);
 }
-static inline void rts_drag_target(float *yaw,float *tilt_offset,float distance,float dx,float dy){
+static inline void rts_drag_target(float *yaw,float *tilt_offset,float distance,float dx,float dy,float highest){
     *yaw=rts_wrap(*yaw-dx*0.35f);
     float base=rts_pitch(distance);
-    *tilt_offset=rts_clamp_pitch(base+*tilt_offset-dy*0.25f)-base;
+    *tilt_offset=rts_clamp_pitch(base+*tilt_offset-dy*0.25f,highest)-base;
 }
 static inline void rts_pose_tilt(float x,float z,float yaw,float distance,float pitch,float eye[3]){
     float y=yaw*0.017453292519943295f,p=pitch*0.017453292519943295f;
@@ -148,7 +148,7 @@ static inline void rts_pan(float *x,float *z,float yaw,float forward,float right
     *x+=(-sinf(y)*forward+cosf(y)*right)*distance;
     *z+=(-cosf(y)*forward-sinf(y)*right)*distance;
 }
-static inline bool rts_ground_hit_lens(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float hit[2]){
+static inline bool rts_ground_hit_with_height(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float min_height,bool bounded,float hit[2]){
     if(width<1||height<1||!isfinite(distance)||distance<=0||!isfinite(fov)||fov<=1||fov>=170)return false;
     float eye[3];rts_pose_tilt(x,z,yaw,distance,pitch,eye);
     float y=yaw*0.017453292519943295f,p=pitch*0.017453292519943295f;
@@ -158,9 +158,16 @@ static inline bool rts_ground_hit_lens(float x,float z,float yaw,float distance,
     float dx=-cp*sy+nx*cy+ny*sp*sy;
     float dy=sp+ny*cp;
     float dz=-cp*cy-nx*sy+ny*sp*cy;
+    // Bound the drag projection near the horizon, where ground rays can diverge.
+    if(bounded)dy=fminf(fminf(sp,-tan_fov-0.25f)+ny*cp,-0.25f);
     if(dy>=-0.001f)return false;
-    float t=-eye[1]/dy;hit[0]=eye[0]+dx*t;hit[1]=eye[2]+dz*t;
+    float height=fmaxf(eye[1],min_height);
+    if(bounded)height=fmaxf(height,1.0f);
+    float t=-height/dy;hit[0]=eye[0]+dx*t;hit[1]=eye[2]+dz*t;
     return isfinite(hit[0])&&isfinite(hit[1]);
+}
+static inline bool rts_ground_hit_lens(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float hit[2]){
+    return rts_ground_hit_with_height(x,z,yaw,distance,pitch,fov,width,height,px,py,0,false,hit);
 }
 static inline bool rts_ground_hit_tilt(float x,float z,float yaw,float distance,float pitch,int width,int height,float px,float py,float hit[2]){
     return rts_ground_hit_lens(x,z,yaw,distance,pitch,RTS_FOV,width,height,px,py,hit);

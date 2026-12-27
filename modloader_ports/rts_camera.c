@@ -65,6 +65,8 @@ static float saved_yaw,saved_pitch;
 static const float locked_pitch=-90.0f;
 static float stock_min_height;
 enum { FREE_ZOOM_MIN_DEFAULT=3, FREE_ZOOM_MAX_DEFAULT=180 };
+enum { MIN_HEIGHT_DEFAULT=2, HIGHEST_ANGLE_DEFAULT=5, HIGHEST_ANGLE_LIMIT=30 };
+static int min_camera_height=MIN_HEIGHT_DEFAULT,highest_look_angle=HIGHEST_ANGLE_DEFAULT;
 static int free_zoom_min=FREE_ZOOM_MIN_DEFAULT,free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
 static bool (*imgui_zoom_slider)(const char *,int,void *,const void *,const void *,const char *,int);
 static int64_t imgui_zoom_int_type;
@@ -236,9 +238,14 @@ static void toggle_view_angle(void){
     start_turn(rts_wrap(heading-yaw),smooth_replay_active()?1.5f:0.35f,true,0);
     returning_to_free=!locked_view;
 }
+static void camera_eye(float eye[3]){
+    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    eye[1]=fmaxf(eye[1],(float)min_camera_height);
+}
 static bool ground_at(HWND window,float x,float y,float hit[2]){
     RECT r;if(!GetClientRect(window,&r))return false;
-    return rts_ground_hit_lens(anchor_x,anchor_z,yaw,zoom,pitch,camera_fov,r.right-r.left,r.bottom-r.top,x,y,hit);
+    return rts_ground_hit_with_height(anchor_x,anchor_z,yaw,zoom,pitch,camera_fov,
+        r.right-r.left,r.bottom-r.top,x,y,(float)min_camera_height,pitch>-25.0f,hit);
 }
 // Optional main-thread interface for the native enemy-contact mod. No hooks or
 // game memory writes occur here; camera_update owns the normal camera pose.
@@ -270,7 +277,7 @@ __declspec(dllexport) bool DK2RTSCamera_FrameContactMode(float ex,float ey,float
     FrameCamera c;
     if(!isfinite(max_zoom)||!isfinite(zoom)||
        !frame_from_view(view,projection,.1,fmax(0,max_zoom-zoom),&c))return false;
-    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    camera_eye(eye);
     if(fabs(c.eye.x-eye[0])>.05||fabs(c.eye.y-eye[1])>.05||fabs(c.eye.z-eye[2])>.05)return false;
     FrameResult r;
     if(!frame_contact_mode(&c,enemy,spotter,allow_zoom,mode,&r))return false;
@@ -357,7 +364,7 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             if(panning&&alt&&!locked_view){panning=false;rotating=true;drag_settling=false;}
             if(rotating){
                 turn_duration=0;
-                rts_drag_target(&target_yaw,&tilt_offset,zoom,(float)(x-last_pointer.x),(float)(y-last_pointer.y));
+                rts_drag_target(&target_yaw,&tilt_offset,zoom,(float)(x-last_pointer.x),(float)(y-last_pointer.y),(float)highest_look_angle);
             }
             last_pointer.x=x;last_pointer.y=y;return 0;
         }
@@ -402,7 +409,7 @@ static bool camera_key_held(CameraHotkey action){
 }
 static void put_pose(uintptr_t camera){
     float eye[3],angles[3]={pitch,yaw,0},zero[3]={0};unsigned char off=0;
-    uint64_t no_targets=0;rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    uint64_t no_targets=0;camera_eye(eye);
     write_at(camera,zero,sizeof(zero));write_at(camera+0xc,eye,sizeof(eye));
     write_at(camera+0x18,eye,sizeof(eye));write_at(camera+0x24,angles,sizeof(angles));
     write_at(camera+beauty_offset,&off,1);write_at(camera+targets_offset,&no_targets,8);
@@ -451,7 +458,7 @@ static bool camera_prepare(void *object){
         }else pan_velocity_x=pan_velocity_z=0;
         zoom=replay?rts_replay_ease(zoom,target_zoom,&replay_zoom_velocity,elapsed):rts_ease(zoom,target_zoom,elapsed);
         enforce_zoom_limits();
-        float target_pitch=locked_view?locked_pitch:rts_clamp_pitch(rts_pitch(zoom)+tilt_offset);
+        float target_pitch=locked_view?locked_pitch:rts_clamp_pitch(rts_pitch(zoom)+tilt_offset,(float)highest_look_angle);
         if(turn_duration>0&&returning_to_free){
             target_pitch=saved_pitch;
             tilt_offset=saved_pitch-rts_pitch(zoom);
@@ -511,13 +518,13 @@ static bool camera_prepare(void *object){
     uintptr_t camera=client+camera_offset;
     enforce_zoom_limits();
     if(locked_view&&turn_duration==0)pitch=locked_pitch;
-    // The anchor is always on Y=0; altitude comes only from zoom, never panning.
+    // The orbit anchor stays on the map plane. The camera eye has a configurable height floor.
     put_pose(camera);return true;
 }
 static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float *far_plane){
     float bounds[6],eye[3];
     bool have_bounds=read_at(camera+bounds_offset,bounds,sizeof bounds);
-    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
+    camera_eye(eye);
     float close_height=have_bounds&&isfinite(bounds[1])&&bounds[1]>0?
         bounds[1]:stock_min_height;
     return rts_adaptive_clip(eye,pitch,fov,close_height,
@@ -704,10 +711,34 @@ static void free_zoom_changed(const DK2ML_Option *option,void *user){
         WritePrivateProfileStringW(L"Camera",L"FreeZoomMax",value,settings_path);
     }
 }
+static void normalize_view_limits(void){
+    min_camera_height=(int)fminf(5,fmaxf(0,(float)min_camera_height));
+    highest_look_angle=(int)rts_clamp_pitch((float)highest_look_angle,HIGHEST_ANGLE_LIMIT);
+}
+static void view_limits_changed(const DK2ML_Option *option,void *user){
+    (void)option;(void)user;
+    normalize_view_limits();
+    cancel_contact_framing();
+    release_drag();
+    drag_settling=false;
+    replay_pitch_velocity=0;
+    if(settings_path[0]){
+        wchar_t value[12];
+        swprintf(value,12,L"%d",min_camera_height);
+        WritePrivateProfileStringW(L"Camera",L"MinimumCameraHeight",value,settings_path);
+        swprintf(value,12,L"%d",highest_look_angle);
+        WritePrivateProfileStringW(L"Camera",L"HighestLookAngle",value,settings_path);
+    }
+}
+static const char height_label[]="Minimum camera height";
+static const char angle_label[]="Highest look angle";
 static bool register_free_zoom(void){
     free_zoom_min=(int)GetPrivateProfileIntW(L"Camera",L"FreeZoomMin",FREE_ZOOM_MIN_DEFAULT,settings_path);
     free_zoom_max=(int)GetPrivateProfileIntW(L"Camera",L"FreeZoomMax",FREE_ZOOM_MAX_DEFAULT,settings_path);
     normalize_free_zoom_limits(true);
+    min_camera_height=(int)GetPrivateProfileIntW(L"Camera",L"MinimumCameraHeight",MIN_HEIGHT_DEFAULT,settings_path);
+    highest_look_angle=(int)GetPrivateProfileIntW(L"Camera",L"HighestLookAngle",HIGHEST_ANGLE_DEFAULT,settings_path);
+    normalize_view_limits();
     // Same SliderScalar ABI and enum lookup as Gameplay Tweaks. Modloader
     // options still work if the optional shared-menu binding is unavailable.
     imgui_camera_button=(void *)api->ResolveSymbol("ImGui::Button");
@@ -726,6 +757,15 @@ static bool register_free_zoom(void){
     option.label="Maximum zoom distance";
     option.tooltip="Farthest distance in both views, including Pause on Contact. Extreme values may clip the scene.";
     option.value=&free_zoom_max;option.user=&free_zoom_max;
+    if(api->AddOption(&option)!=DK2ML_OK)return false;
+    option.label=height_label;
+    option.tooltip="How close the camera can get to ground level. Default: 2 m. Set to 0 m to allow ground-level views.";
+    option.value=&min_camera_height;option.min=0;option.max=5;option.format="%d m";
+    option.onChange=view_limits_changed;option.user=NULL;
+    if(api->AddOption(&option)!=DK2ML_OK)return false;
+    option.label=angle_label;
+    option.tooltip="How far up you can tilt. 0 degrees is level with the ground. Negative looks down, positive looks up. Default: 5 degrees.";
+    option.value=&highest_look_angle;option.min=-90;option.max=HIGHEST_ANGLE_LIMIT;option.format="%+d deg";
     return api->AddOption(&option)==DK2ML_OK;
 }
 static void reset_camera_settings(void);
@@ -736,6 +776,12 @@ static void draw_camera_settings(void) {
             free_zoom_changed(NULL,&free_zoom_min);
         if(imgui_zoom_slider("Maximum zoom distance",(int)imgui_zoom_int_type,&free_zoom_max,&low,&high,"%d m",0))
             free_zoom_changed(NULL,&free_zoom_max);
+        const int ground=0,height_max=5,down=-90,up=HIGHEST_ANGLE_LIMIT;
+        if(imgui_zoom_slider(height_label,(int)imgui_zoom_int_type,&min_camera_height,&ground,&height_max,"%d m",0))
+            view_limits_changed(NULL,NULL);
+        if(imgui_zoom_slider(angle_label,(int)imgui_zoom_int_type,&highest_look_angle,&down,&up,"%+d deg",0))
+            view_limits_changed(NULL,NULL);
+        imgui_text("0 degrees is level with the ground.");
     }else imgui_text("Zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
@@ -938,6 +984,9 @@ static void reset_camera_settings(void){
     free_zoom_min=FREE_ZOOM_MIN_DEFAULT;
     free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
     free_zoom_changed(NULL,&free_zoom_min);
+    min_camera_height=MIN_HEIGHT_DEFAULT;
+    highest_look_angle=HIGHEST_ANGLE_DEFAULT;
+    view_limits_changed(NULL,NULL);
     smooth_replay_camera=true;
     replay_smoothing_changed(NULL,NULL);
     fixed_ring_size=false;
