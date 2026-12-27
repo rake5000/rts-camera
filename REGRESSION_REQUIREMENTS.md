@@ -1,4 +1,4 @@
-# Fluid Free Camera regression requirements
+# Tactical Orbit Camera regression requirements
 
 ## SSAO on the signed 1.16 build
 
@@ -41,7 +41,7 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 
 ## Interoperability
 
-- Keep DLL Rake5000RTSCamera.dll, Fluid Free Camera manifest and display title, and existing config identity. Recovered mod.xml has no ugcId; do not invent one. Preserve any installed Workshop ID on deployment.
+- Keep DLL Rake5000RTSCamera.dll, Tactical Orbit Camera manifest and display title, and existing config identity. Recovered mod.xml has no ugcId; do not invent one. Preserve any installed Workshop ID on deployment.
 - Preserve Rake5000.Settings.RTSCamera interface, R5K_SETTINGS_API_VERSION and shared mission settings options.
 - Preserve exported bool DK2RTSCamera_PanToContact(float x,float z): main-thread activation, finite input, no direct game memory writes; 0.45 s pan, manual input cancels.
 - Shared Modloader hooks must coexist with QOL camera/render/right-drag behavior. Test replay and map editor exclusion.

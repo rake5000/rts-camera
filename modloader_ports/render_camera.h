@@ -159,7 +159,7 @@ static bool install_render_camera(void){
         !map_size||!render_field_fits(renderer_map_off,map_size,renderer_size)||
         !render_field_fits(renderer_map_width_off,4,map_size)||!render_field_fits(renderer_map_height_off,4,map_size)||
         !render_field_fits(renderer_map_depth_off,8,map_size)||!render_field_fits(light_forward_off,12,entity_size)){
-        api->Log("Fluid Free Camera: shadow/culling bindings unavailable; retaining adaptive projection only.");
+        api->Log("Tactical Orbit Camera: shadow/culling bindings unavailable; retaining adaptive projection only.");
         return true;
     }
     if(camera_116){
@@ -177,16 +177,16 @@ static bool install_render_camera(void){
            !read_at(image+0x15d664,actual,sizeof actual)||memcmp(actual,lists1,sizeof actual)||
            !read_at(image+0x15d697,actual,sizeof actual)||memcmp(actual,lists2,sizeof actual)||
            !read_at(image+0x17b94d,actual,sizeof actual)||memcmp(actual,ortho,sizeof actual)){
-            api->Log("Fluid Free Camera: 116 shadow/culling contract unavailable; retaining adaptive projection only.");return true;
+            api->Log("Tactical Orbit Camera: 116 shadow/culling contract unavailable; retaining adaptive projection only.");return true;
         }
     }
     render_camera_size=camera_size;
     if(api->CreateSafeHook((void*)shadow,shadow_camera_pre,NULL,NULL)!=DK2ML_OK||
         api->CreateSafeHook((void*)cull,cull_camera_pre,cull_camera_post,NULL)!=DK2ML_OK||
         api->EnableHook((void*)shadow)!=DK2ML_OK||api->EnableHook((void*)cull)!=DK2ML_OK){
-        api->Log("Fluid Free Camera: shadow/culling hook registration failed.");return false;
+        api->Log("Tactical Orbit Camera: shadow/culling hook registration failed.");return false;
     }
-    api->Log("Fluid Free Camera: adaptive shadow/culling ready (%s); Camera size=%u, renderer camera=%d, viewport=%d, map=%d, shadow RVA=%llx, cull RVA=%llx.",
+    api->Log("Tactical Orbit Camera: adaptive shadow/culling ready (%s); Camera size=%u, renderer camera=%d, viewport=%d, map=%d, shadow RVA=%llx, cull RVA=%llx.",
         camera_116?"116":"114-B",camera_size,renderer_camera_off,renderer_viewport_off,renderer_map_off,
         (unsigned long long)(shadow-image),(unsigned long long)(cull-image));
     return true;
