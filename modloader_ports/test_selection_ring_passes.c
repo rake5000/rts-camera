@@ -347,11 +347,11 @@ int main(void){
  initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
  initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  stock_min_height=20;
- assert(free_zoom_min==3&&free_zoom_max==180);
- assert(clamp_camera_zoom(1)==3&&clamp_camera_zoom(300)==180&&camera_max_zoom()==180);
+ assert(free_zoom_min==0&&free_zoom_max==180);
+ assert(clamp_camera_zoom(0)==0&&clamp_camera_zoom(300)==180&&camera_max_zoom()==180);
  assert(clamp_camera_zoom(60)==60);
  free_zoom_min=1;free_zoom_max=999;normalize_free_zoom_limits(true);
- assert(free_zoom_min==3&&free_zoom_max==300&&clamp_camera_zoom(1)==3&&camera_max_zoom()==300);
+ assert(free_zoom_min==1&&free_zoom_max==300&&clamp_camera_zoom(0)==1&&camera_max_zoom()==300);
  free_zoom_min=100;free_zoom_max=90;normalize_free_zoom_limits(true);
  assert(free_zoom_min==100&&free_zoom_max==100);
  free_zoom_max=40;normalize_free_zoom_limits(false);
