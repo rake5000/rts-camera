@@ -36,6 +36,7 @@ static void test_fog_get_bool(GLenum name,GLboolean *out){(void)name;*out=GL_FAL
 #include <stdlib.h>
 static void quiet(const char *format,...){(void)format;}
 static int replaying(void){return 1;}
+static DK2ML_Status accept_option(const DK2ML_Option *option){(void)option;return DK2ML_OK;}
 static void APIENTRY fake_get_program(GLuint program,GLenum name,GLint *value){
  (void)program;(void)name;(void)value;
 }
@@ -189,8 +190,11 @@ int main(void){
  assert(!active&&!drag_settling&&!contact_pan&&!swallowed_middle&&!swallowed['Q']);
  *(uintptr_t*)editor_slot=0;
  assert(context(&current,&map));
+ // Register the defaults through the same path the plugin uses at startup.
+ fake.AddOption=accept_option;
+ assert(register_camera_keys());
+ assert(camera_key_matches(CAMERA_SWITCH_VIEW,VK_CAPITAL));
  // The locked view and return retain the same map anchor and camera owner.
- assert(camera_toggle_key==VK_CAPITAL);
  active=true;owner=(uintptr_t)client;map_owner=123;
  // Exercise the real projection pre-hook, including a reversed native
  // range, and confirm unrelated projection calls cannot inherit it.
