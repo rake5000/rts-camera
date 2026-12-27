@@ -11,7 +11,7 @@
 #include "mouse_drag_filter.h"
 
 __declspec(dllexport) const char *AUTHOR="Rake5000";
-__declspec(dllexport) const char *DESCRIPTION="Caps Lock switches cameras; Q/E turn 45 degrees; Alt+middle drag smoothly rotates and tilts; wheel zoom; smooth WASD ground pan; Alt+Home resets orientation.";
+__declspec(dllexport) const char *DESCRIPTION="Configurable camera shortcuts, smooth ground panning, orbit, tilt and zoom.";
 static uintptr_t image;
 // The 1.13 field layout is also used by 1.14 and 1.15; RVAs are build-specific.
 static bool camera_113, camera_114, camera_114b, camera_116;
@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.71-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.72-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -35,7 +35,25 @@ static _Thread_local float projection_near,projection_far;
 static bool active,panning,rotating,swallowed_middle;
 static bool swallowed[256];
 static bool locked_view;
-static int camera_toggle_key=VK_CAPITAL;
+typedef enum {
+    CAMERA_SWITCH_VIEW, CAMERA_TURN_LEFT, CAMERA_TURN_RIGHT, CAMERA_RESET_ORIENTATION,
+    CAMERA_PAN_FORWARD, CAMERA_PAN_LEFT, CAMERA_PAN_BACKWARD, CAMERA_PAN_RIGHT,
+    CAMERA_HOTKEY_COUNT
+} CameraHotkey;
+static struct CameraBinding {
+    const wchar_t *ini_key;
+    const char *label, *tooltip;
+    int default_key, key, selected_key;
+} camera_bindings[CAMERA_HOTKEY_COUNT]={
+    [CAMERA_SWITCH_VIEW]={L"ToggleKey","Switch default / free camera","Default: Caps Lock.",VK_CAPITAL},
+    [CAMERA_TURN_LEFT]={L"TurnLeftKey","Turn left 45 degrees","Default: Q. Hold Shift to turn faster.",'Q'},
+    [CAMERA_TURN_RIGHT]={L"TurnRightKey","Turn right 45 degrees","Default: E. Hold Shift to turn faster.",'E'},
+    [CAMERA_RESET_ORIENTATION]={L"ResetOrientationKey","Reset orientation (Alt + key)","Default: Alt+Home. Hold Alt when using this shortcut.",VK_HOME},
+    [CAMERA_PAN_FORWARD]={L"PanForwardKey","Pan forward","Default: W. Hold Shift for precision panning.",'W'},
+    [CAMERA_PAN_LEFT]={L"PanLeftKey","Pan left","Default: A. Hold Shift for precision panning.",'A'},
+    [CAMERA_PAN_BACKWARD]={L"PanBackwardKey","Pan backward","Default: S. Hold Shift for precision panning.",'S'},
+    [CAMERA_PAN_RIGHT]={L"PanRightKey","Pan right","Default: D. Hold Shift for precision panning.",'D'},
+};
 static uintptr_t owner,map_owner,editor_slot;
 static struct {
     float impulse[3],position[3],actual_position[3],angles[3];
@@ -288,7 +306,14 @@ __declspec(dllexport) bool DK2RTSCamera_FrameContact(float ex,float ey,float ez,
 static void cancel_contact_framing(void){
     if(contact_pan&&contact_framing){contact_pan=false;contact_framing=false;}
 }
-static bool pan_key(WPARAM k){return k=='W'||k=='A'||k=='S'||k=='D';}
+static bool camera_key_matches(CameraHotkey action, WPARAM key){
+    int bound=camera_bindings[action].key;
+    return bound>0&&key==(WPARAM)bound;
+}
+static bool pan_key(WPARAM key){
+    return camera_key_matches(CAMERA_PAN_FORWARD,key)||camera_key_matches(CAMERA_PAN_LEFT,key)||
+        camera_key_matches(CAMERA_PAN_BACKWARD,key)||camera_key_matches(CAMERA_PAN_RIGHT,key);
+}
 #include "window_bridge.h"
 
 static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
@@ -305,7 +330,7 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
     if(message==WM_KILLFOCUS||message==WM_CANCELMODE){release_drag();pan_velocity_x=pan_velocity_z=0;swallowed_middle=false;memset(swallowed,0,sizeof(swallowed));}
     bool alt=(GetKeyState(VK_MENU)&0x8000)!=0,control=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     if(input_allowed(window)){
-        if(key_down&&wp<256&&camera_toggle_key>0&&wp==(WPARAM)camera_toggle_key&&
+        if(key_down&&camera_key_matches(CAMERA_SWITCH_VIEW,wp)&&
            !(lp&((LPARAM)1<<30))&&!alt&&!control&&!(GetKeyState(VK_SHIFT)&0x8000)&&
            activate(window)){
             toggle_view_angle();
@@ -349,18 +374,19 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             }
             last_pointer.x=x;last_pointer.y=y;return 0;
         }
-        if(!locked_view&&key_down&&wp==VK_HOME&&alt&&!control&&activate(window)){
+        if(!locked_view&&key_down&&camera_key_matches(CAMERA_RESET_ORIENTATION,wp)&&alt&&!control&&activate(window)){
             cancel_contact_framing();
             release_drag();pan_velocity_x=pan_velocity_z=0;
             target_yaw=initial_yaw;tilt_offset=initial_tilt_offset;
             start_turn(rts_wrap(target_yaw-yaw),smooth_replay_active()?2.0f:1.0f,true,0);
             swallowed[wp]=true;return 0;
         }
-        if(!locked_view&&key_down&&(wp=='Q'||wp=='E')&&!alt&&!control&&
+        bool turn_left=camera_key_matches(CAMERA_TURN_LEFT,wp);
+        if(!locked_view&&key_down&&(turn_left||camera_key_matches(CAMERA_TURN_RIGHT,wp))&&!alt&&!control&&
             !(lp&((LPARAM)1<<30))&&activate(window)){
             cancel_contact_framing();
             drag_settling=false;
-            float step=wp=='Q'?-45.0f:45.0f;
+            float step=turn_left?-45.0f:45.0f;
             float remaining=turn_duration>0?turn_remaining:rts_wrap(target_yaw-yaw);
             float delta=remaining+step;
             bool replay=smooth_replay_active();
@@ -384,6 +410,10 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
     return result;
 }
 static bool down(int key){return (GetAsyncKeyState(key)&0x8000)!=0;}
+static bool camera_key_held(CameraHotkey action){
+    int key=camera_bindings[action].key;
+    return key>0&&down(key);
+}
 static void put_pose(uintptr_t camera){
     float eye[3],angles[3]={pitch,yaw,0},zero[3]={0};unsigned char off=0;
     uint64_t no_targets=0;rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
@@ -406,8 +436,13 @@ static bool camera_prepare(void *object){
     if(!replay)reset_replay_velocity();
     if(!replay&&!smooth_mouse_pan)drag_settling=false;
     if(input_allowed(hooked_window)){
-        if(drag_settling&&(down('W')||down('A')||down('S')||down('D')))drag_settling=false;
-        bool manual_pan=panning||drag_settling||down('W')||down('A')||down('S')||down('D');
+        bool pan_forward=camera_key_held(CAMERA_PAN_FORWARD);
+        bool pan_left=camera_key_held(CAMERA_PAN_LEFT);
+        bool pan_backward=camera_key_held(CAMERA_PAN_BACKWARD);
+        bool pan_right=camera_key_held(CAMERA_PAN_RIGHT);
+        bool keyboard_pan=pan_forward||pan_left||pan_backward||pan_right;
+        if(keyboard_pan)drag_settling=false;
+        bool manual_pan=panning||drag_settling||keyboard_pan;
         if(manual_pan||rotating)contact_pan=false;
         float track_x,track_z;
         if(!manual_pan&&!contact_pan&&crd_pan_target(&track_x,&track_z)){
@@ -418,8 +453,8 @@ static bool camera_prepare(void *object){
         }else tracking_velocity_x=tracking_velocity_z=0;
         if(rotating&&!down(VK_MENU))release_drag();
         if(!panning&&!down(VK_CONTROL)){
-            float forward=(float)(down('W')-down('S'));
-            float right=(float)(down('D')-down('A'));
+            float forward=(float)(pan_forward-pan_backward);
+            float right=(float)(pan_right-pan_left);
             if(forward!=0||right!=0)precision_pan=down(VK_SHIFT);
             float speed=1.25f*fmaxf(8,fminf(80,zoom*0.5f));
             float target_x=0,target_z=0;
@@ -887,23 +922,53 @@ static bool register_camera_smoothing(void){
     replay.onChange=replay_smoothing_changed;
     return api->AddOption(&replay)==DK2ML_OK;
 }
-static void camera_key_changed(const DK2ML_Option *option,void *user){
-    (void)option;(void)user;
-    wchar_t value[12];
-    swprintf(value,12,L"%d",camera_toggle_key);
-    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"ToggleKey",value,settings_path);
+static bool valid_camera_key(int key){
+    // Zero retains the existing INI convention for disabling a binding.
+    return key==0||(key>=VK_BACK&&key<256&&key!=VK_SHIFT&&key!=VK_CONTROL&&key!=VK_MENU&&
+        (key<VK_LSHIFT||key>VK_RMENU));
 }
-static bool register_camera_key(void){
-    camera_toggle_key=GetPrivateProfileIntW(L"Camera",L"ToggleKey",VK_CAPITAL,settings_path);
-    if(camera_toggle_key<0||camera_toggle_key>255)camera_toggle_key=VK_CAPITAL;
+static void camera_key_changed(const DK2ML_Option *option,void *user){
+    (void)option;
+    struct CameraBinding *binding=user;
+    int key=binding->selected_key;
+    if(!valid_camera_key(key)){
+        binding->selected_key=binding->key;
+        return;
+    }
+    for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
+        if(key&&binding!=&camera_bindings[i]&&key==camera_bindings[i].key){
+            binding->selected_key=binding->key;
+            return;
+        }
+    }
+    binding->key=key;
+    if(settings_path[0]){
+        wchar_t value[12];
+        swprintf(value,12,L"%d",key);
+        WritePrivateProfileStringW(L"Camera",binding->ini_key,value,settings_path);
+    }
+}
+static bool register_camera_keys(void){
     DK2ML_Option option={0};
     option.structSize=sizeof option;
+    option.type=DK2ML_OPTION_HEADER;
+    option.label="Camera hotkeys";
+    if(api->AddOption(&option)!=DK2ML_OK)return false;
+
     option.type=DK2ML_OPTION_KEY;
-    option.label="Switch default / free camera";
-    option.tooltip="Default: Caps Lock. Switches viewing angles around the current map position.";
-    option.value=&camera_toggle_key;
     option.onChange=camera_key_changed;
-    return api->AddOption(&option)==DK2ML_OK;
+    for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
+        struct CameraBinding *binding=&camera_bindings[i];
+        int key=binding->default_key;
+        if(settings_path[0])key=(int)GetPrivateProfileIntW(L"Camera",binding->ini_key,key,settings_path);
+        binding->key=binding->selected_key=valid_camera_key(key)?key:binding->default_key;
+        option.label=binding->label;
+        option.tooltip=binding->tooltip;
+        option.value=&binding->selected_key;
+        option.user=binding;
+        if(api->AddOption(&option)!=DK2ML_OK)return false;
+    }
+    return true;
 }
 // The validator maps the game EXE into its own process. Obtain the actual
 // allocation base before selecting an RVA table, not by subtracting an assumed RVA.
@@ -1049,8 +1114,8 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         loader->GetFieldOffset("GameGUI","m_pChatBox")!=(camera_113?0xf8:0xf0) ||
         (camera_113&&!loader->IsGameMenuOpen)) {loader->Log("Camera guard failed: shared native layout/symbol checks");return 1;}
     if (
-        configure(loader, "Enable RTS camera controls", "Smooth RTS camera with Q/E turns, Alt+middle orbit and Shift precision panning.") ||
-        !register_camera_key() ||
+        configure(loader, "Enable RTS camera controls", "Smooth camera movement with configurable keyboard shortcuts and Alt+middle orbit.") ||
+        !register_camera_keys() ||
         !register_free_zoom() ||
         !register_camera_smoothing() ||
         !install_window_bridge() ||
@@ -1066,7 +1131,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
     }
     install_fog_coverage();
     shared_settings.draw=draw_camera_settings;
-    api->Log("Fluid Free Camera 1.0.71-dev");
+    api->Log("Fluid Free Camera 1.0.72-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
