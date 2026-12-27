@@ -194,7 +194,8 @@ static void ao_experiment_draw(DK2ML_Regs *r){
             ao_experiment.quality_pass=AO_QUALITY_BLUR;ao_experiment.quality_program=program;
         }
     }
-    if(ao_experiment.correct&&ao_composite_caller(caller)&&
+    if(ao_experiment.correct&&ao_experiment.ao_result&&ao_filter_caller(caller)&&
+        ao_path_is(frag,"swizzle_red_to_alpha.frag")&&
         ao_composite_matches(caller,frag,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
         ao_experiment.quality_pass=AO_QUALITY_COMPOSITE;ao_experiment.quality_program=program;
     }

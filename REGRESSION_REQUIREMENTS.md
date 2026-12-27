@@ -2,6 +2,9 @@
 
 ## SSAO on the signed 1.16 build
 
+- Build 27628156 stores the swizzle shader handle at renderer offset 0x874. The final pass reads it at 0x17ddee, selects ZERO/SRC_ALPHA blending and calls the same quad routine as blur at 0x17dfb6 (target 0x1ccf30). Verify both draw returns 0x1cd0fd and 0x1cd10d. The separate variable-count draw used by the 1.0.80-dev matcher never received this pass.
+- Reproduce at 3840x2161 with SSAO enabled. Require the log to show pixel composite applied, alongside depth upgrade and pixel blur. Check visible shading while zooming to 3 m and back at the failing angle.
+
 - Verify linear depth, SSAO blur and final compositing in a rendered mission at normal zoom and at the 3 m minimum. Repeat with each supported antialiasing mode. Offline initialization and caller-classification tests cannot verify pixel output.
 - Match both indexed and non-indexed native submissions. Reject a composite from any other caller, shader or texture chain. The earlier helper test accepted the composite address but did not check that production dispatch admitted it.
 
