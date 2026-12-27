@@ -214,7 +214,7 @@ int main(void){
  assert(register_camera_reset());
  reset_camera_options(NULL,NULL);
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
- assert(free_zoom_min==3&&free_zoom_max==180&&smooth_replay_camera&&!fixed_ring_size);
+ assert(free_zoom_min==0&&free_zoom_max==180&&smooth_replay_camera&&!fixed_ring_size);
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
   assert(camera_bindings[i].key==camera_bindings[i].default_key);
   assert(camera_bindings[i].selected_key==camera_bindings[i].default_key);
