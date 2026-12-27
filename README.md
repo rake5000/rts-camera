@@ -1,6 +1,8 @@
-# Tactical Orbit Camera
+# Fluid Free Camera
 
-A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
+A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under Fluid Free Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
+
+Version 1.0.71-dev renames Tactical Orbit Camera to Fluid Free Camera.
 
 Version 1.0.70-dev restores CRD's tracking-group shortcuts and settings hotkeys during TOC control. TOC still handles orbit, tilt, zoom and pan inputs.
 

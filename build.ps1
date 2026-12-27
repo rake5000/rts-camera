@@ -28,3 +28,7 @@ if ($Symtest) {
  & $Symtest $GameFolder $binary
  if ($LASTEXITCODE -ne 0) { throw 'Offline loader validation failed.' }
 }
+
+$package = Join-Path $output 'package'
+New-Item -ItemType Directory -Force -Path $package | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mod.xml') -Destination $package -Force
