@@ -72,7 +72,7 @@ static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
     if(h<0||!ao_path_is(ao_paths[h].vertex,"unified.vert")||!ao_path_is(ao_paths[h].fragment,"unified.frag"))return false;
     // Scope to the active mission renderer and the actual native map
     // rectangle; use its current top height, not the 2.1m example.
-    uintptr_t renderer=ao_experiment.renderer,mission=render_mission_camera();
+    uintptr_t renderer=ao_experiment.renderer,mission=render_scene_camera(renderer);
     if(!renderer||!mission||!render_camera_matches(renderer+renderer_camera_off,mission))return false;
     uintptr_t map=renderer+renderer_map_off;
     int w=0,hgt=0;float depth[2],model[12],view[16],proj[16];

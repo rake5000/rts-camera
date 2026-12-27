@@ -35,6 +35,10 @@ static void test_fog_get_bool(GLenum name,GLboolean *out){(void)name;*out=GL_FAL
 #include <assert.h>
 #include <stdlib.h>
 static void quiet(const char *format,...){(void)format;}
+static int replaying(void){return 1;}
+static void APIENTRY fake_get_program(GLuint program,GLenum name,GLint *value){
+ (void)program;(void)name;(void)value;
+}
 static void fake_projection(void *camera,float w,float h,float fov,float n,float f){
  (void)w;(void)h;
  memcpy((unsigned char*)camera+fov_offset,&fov,4);
@@ -224,6 +228,57 @@ int main(void){
  assert(render_cull_owner==(uintptr_t)copy);
  cull_camera_post(&cr,NULL);assert(!render_cull_owner&&!memcmp(original,copy,sizeof original));
  copy[12]^=1;cr.scratch[0]=0;cull_camera_pre(&cr,NULL);assert(!cr.scratch[0]);
+ // The late RenderGame hook receives CRD's actual shot, which can differ
+ // from the live camera. The shot and mission camera stay byte-for-byte intact.
+ {
+  unsigned char shot[376],saved_shot[376],saved_mission[376];
+  unsigned char tracking=0,highlight=1,returning=0;
+  memcpy(shot,(void*)mission,sizeof shot);memcpy(saved_mission,(void*)mission,sizeof saved_mission);
+  float eye[3]={10,2,15},shot_pitch=-65;
+  memcpy(shot+12,eye,sizeof eye);memcpy(shot+24,eye,sizeof eye);
+  memcpy(shot+36,&shot_pitch,sizeof shot_pitch);
+  fake_projection(shot,1920,1080,25,2,30);
+  memcpy(saved_shot,shot,sizeof shot);
+  camera_116=true;active=false;fake.IsReplaying=replaying;
+  *(uintptr_t*)(world+0x110ede0)=(uintptr_t)client;
+  *(uintptr_t*)(world+0x110edd0)=(uintptr_t)renderer;
+  crd_tracking=(uintptr_t)&tracking;crd_highlight=(uintptr_t)&highlight;crd_returning=(uintptr_t)&returning;
+  ao_ready=true;ao_get_program=fake_get_program;
+  ao_experiment.context=test_fog_context();
+  ao_experiment.renderer=(uintptr_t)renderer;ao_experiment.correct=true;
+  uint64_t scene_stack[6]={image+0x1a2bcc};
+  DK2ML_Regs scene={0};scene.rcx=(uintptr_t)renderer;scene.rdx=(uintptr_t)vp;scene.stack=scene_stack;
+  for(unsigned phase=0;phase<3;phase++){
+   tracking=phase==0;highlight=phase==1;returning=phase==2;
+   scene.r8=(uintptr_t)shot;
+   assert(ao_game_pre(&scene,NULL)==DK2ML_CALL_ORIGINAL);
+   assert(scene.r8==(uintptr_t)render_director_copy&&ao_experiment.active&&ao_experiment.correct);
+   assert(render_scene_camera((uintptr_t)renderer)==scene.r8&&!render_scene_camera((uintptr_t)renderer+1));
+   float lens,near_clip,far_clip;
+   memcpy(&lens,render_director_copy+fov_offset,4);memcpy(&near_clip,render_director_copy+near_plane_offset,4);
+   memcpy(&far_clip,render_director_copy+far_plane_offset,4);
+   assert(lens==25&&near_clip==1&&far_clip>30);
+   assert(!memcmp(render_director_copy+12,shot+12,100));
+   memcpy(copy,render_director_copy,sizeof shot);
+   cull_camera_pre(&cr,NULL);assert(cr.scratch[0]==(uintptr_t)copy);
+   cull_camera_post(&cr,NULL);assert(!memcmp(copy,render_director_copy,sizeof shot));
+   ao_game_post(&scene,NULL);
+   assert(!render_director_camera&&!ao_experiment.active&&!render_scene_camera((uintptr_t)renderer));
+   assert(!memcmp(shot,saved_shot,sizeof shot)&&!memcmp((void*)mission,saved_mission,sizeof saved_mission));
+  }
+  ao_ready=false;ao_get_program=NULL;
+  scene.r8=(uintptr_t)shot;scene_stack[0]++;
+  ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
+  scene_stack[0]--;enabled=false;
+  ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
+  DK2ML_Regs panel={0};panel.rax=42;
+  assert(crd_keep_replay_panel(&panel,NULL)==DK2ML_CALL_ORIGINAL&&panel.rax==42);
+  enabled=true;
+  assert(crd_keep_replay_panel(&panel,NULL)==DK2ML_SKIP_ORIGINAL&&panel.rax==DK2ML_CALL_ORIGINAL);
+  crd_tracking=crd_highlight=crd_returning=0;
+  ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
+  camera_116=false;enabled=active=true;fake.IsReplaying=NULL;
+ }
  set_projection=NULL;
  initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
  initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);

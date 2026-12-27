@@ -16,6 +16,13 @@ static const char sig_regular_highlight[]="\x80\x3d\x00\x00\x00\x00\x00\x0f\x84\
 static const char mask_regular_highlight[]="xx????xxx????xxx????xxxxxxxxxx????xxx????xxxx";
 static const char sig_tracked_highlight[]="\x80\x3d\x00\x00\x00\x00\x00\x0f\x85\x00\x00\x00\x00\x80\x3d\x00\x00\x00\x00\x00\x75\x00\x48\x8b\x05\x00\x00\x00\x00\x48\x3b\x18\x75\x00\x48\x85\xdb\x74\x00";
 static const char mask_tracked_highlight[]="xx????xxx????xx????xx?xxx????xxxx?xxxx?";
+// CRD 0.10.31 folds standalone and tracked highlights into the same
+// RenderGame callback. The first flag gates the shot through its return.
+static const char sig_world_highlight[]="\x80\x3d\x00\x00\x00\x00\x00\x48\x8b\xf1\x48\x8b\x05\x00\x00\x00\x00\x48\x8b\x18\x0f\x84\x00\x00\x00\x00\x48\x85\xdb\x0f\x84\x00\x00\x00\x00\x48\x8b\x05\x00\x00\x00\x00\xff\x90\x28\x01\x00\x00";
+static const char mask_world_highlight[]="xx????xxxxxxx????xxxxx????xxxxx????xxx????xxxxxx";
+// CRD's shared RenderGUIItems/UpdateInput callback only hides HUD_Replay.
+static const char sig_hide_replay_panel[]="\x40\x53\x48\x83\xec\x20\x80\x3d\x00\x00\x00\x00\x00\x48\x8b\xd9\x74\x00\x48\x8b\x05\x00\x00\x00\x00\xff\x90\x28\x01\x00\x00\x85\xc0\x74\x00\x48\x8b\x05\x00\x00\x00\x00\x48\x8d\x15\x00\x00\x00\x00\x33\xc9\x4c\x8b\x80\xa8\x00\x00\x00\x41\xff\xd0\x48\x85\xc0\x74\x00\x48\x63\x0d\x00\x00\x00\x00\x80\x3c\x01\x00\x75\x00\xc6\x04\x01\x01\x48\x89\x83\x88\x01\x00\x00\x33\xc0\x48\x83\xc4\x20\x5b\xc3";
+static const char mask_hide_replay_panel[]="xxxxxxxx????xxxxx?xxx????xxxxxxxxx?xxx????xxx????xxxxxxxxxxxxxxxx?xxx????xxxxx?xxxxxxxxxxxxxxxxxxx";
 static const char sig_bindings[]="\x48\x8d\x05\x00\x00\x00\x00\x48\x8d\x15\x00\x00\x00\x00\x39\x18\x74\x00\xff\xc1\x48\x83\xc0\x04\x48\x3b\xc2\x7c\x00";
 static const char mask_bindings[]="xxx????xxx????xxx?xxxxxxxxxx?";
 static const char sig_toggle[]="\x41\x8b\x14\xb9\x85\xd2\x7e\x00\x3b\x15\x00\x00\x00\x00\x74\x00\x33\xc9\x49\x8b\xc1\x39\x10";
@@ -94,6 +101,13 @@ static uintptr_t crd_reference(const CrdCode *code,HMODULE module,size_t match,
     uintptr_t target=crd_rip_target(code->bytes,code->size,code->base,match,disp,next);
     return crd_mapped(module,target,bytes,executable)?target:0;
 }
+static int crd_keep_replay_panel(DK2ML_Regs *regs,void *user){
+    (void)user;
+    if(!enabled||!api->IsReplaying())return DK2ML_CALL_ORIGINAL;
+    // Return CALL_ORIGINAL to the outer GUI hook chain without hiding the HUD.
+    regs->rax=DK2ML_CALL_ORIGINAL;
+    return DK2ML_SKIP_ORIGINAL;
+}
 static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
     (void)event;(void)user;
     if(!camera_116)return;
@@ -113,7 +127,8 @@ static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
     // Independent signatures: an unrelated change to one path need not
     // disable the other camera modes. Conflicting matches are not used.
     size_t clip=FIND(highlights),regular=FIND(regular_highlight),tracked=FIND(tracked_highlight);
-    crd_highlight=crd_agree(DATA(clip,2,7,1),DATA(regular,2,7,1));
+    size_t world=FIND(world_highlight);
+    crd_highlight=crd_agree(crd_agree(DATA(clip,2,7,1),DATA(regular,2,7,1)),DATA(world,2,7,1));
     crd_tracked_highlight=crd_agree(DATA(clip,15,20,1),DATA(tracked,2,7,1));
     crd_returning=crd_agree(DATA(clip,24,29,1),DATA(tracked,15,20,1));
 
@@ -153,6 +168,17 @@ static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
         float divisor;
         if(read_at(address,&divisor,sizeof divisor)&&isfinite(divisor)&&divisor>0)
             crd_wheel_scale=-divisor*log2f(.85f);
+    }
+    size_t panel=FIND(hide_replay_panel);
+    if(panel!=SIZE_MAX){
+        uintptr_t callback=code.base+panel;
+        uintptr_t name=crd_rip_target(code.bytes,code.size,code.base,panel,45,49);
+        char hud[sizeof "HUD_Replay"];
+        if(crd_mapped(module,callback,sizeof mask_hide_replay_panel-1,true)&&
+           read_at(name,hud,sizeof hud)&&!memcmp(hud,"HUD_Replay",sizeof hud)&&
+           (api->CreateSafeHook((void*)callback,crd_keep_replay_panel,NULL,NULL)!=DK2ML_OK||
+            api->EnableHook((void*)callback)!=DK2ML_OK))
+            api->Log("TOC CRD: replay panel compatibility hook unavailable.");
     }
 #undef CALL
 #undef DATA

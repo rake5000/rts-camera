@@ -13,11 +13,48 @@ enum { RENDER_CAMERA_CAPACITY=2048 };
 static _Thread_local _Alignas(16) unsigned char render_shadow_copy[RENDER_CAMERA_CAPACITY];
 static _Thread_local _Alignas(16) unsigned char render_cull_copy[RENDER_CAMERA_CAPACITY];
 static _Thread_local uintptr_t render_cull_owner;
+static _Thread_local _Alignas(16) unsigned char render_director_copy[RENDER_CAMERA_CAPACITY];
+static _Thread_local uintptr_t render_director_renderer,render_director_camera;
 static uintptr_t render_mission_camera(void){
     uintptr_t client,map;unsigned char freelook=0;
     if(!enabled||!active||crd_mode()!=CRD_NONE||!context(&client,&map)||client!=owner||map!=map_owner||
         !read_at(client+freelook_offset,&freelook,1)||freelook)return 0;
     return client+camera_offset;
+}
+static uintptr_t render_scene_camera(uintptr_t renderer){
+    if(render_director_renderer)
+        return renderer==render_director_renderer?render_director_camera:0;
+    return render_mission_camera();
+}
+static bool render_director_begin(DK2ML_Regs *regs){
+    uintptr_t renderer=(uintptr_t)DK2ML_Arg(regs,0),current_renderer=0;
+    uintptr_t camera=(uintptr_t)DK2ML_Arg(regs,2);
+    if(!enabled||!render_camera_size||!renderer||!camera||!regs->stack||
+       regs->stack[0]!=image+0x1a2bcc||crd_mode()==CRD_NONE||
+       !read_at(image+0x110edd0,&current_renderer,sizeof current_renderer)||renderer!=current_renderer)
+        return false;
+    // CRD can supply a separate highlight camera as arg 2. Keep the shot's
+    // view and FOV, and apply TOC clipping to a copy of that exact camera.
+    if(!read_at(camera,render_director_copy,render_camera_size))return false;
+    render_director_renderer=renderer;
+    render_director_camera=camera;
+    float eye[3],camera_pitch,fov,native_near,native_far,bounds[6];
+    memcpy(eye,render_director_copy+24,sizeof eye);
+    memcpy(&camera_pitch,render_director_copy+36,sizeof camera_pitch);
+    memcpy(&fov,render_director_copy+fov_offset,sizeof fov);
+    memcpy(&native_near,render_director_copy+near_plane_offset,sizeof native_near);
+    memcpy(&native_far,render_director_copy+far_plane_offset,sizeof native_far);
+    memcpy(bounds,render_director_copy+bounds_offset,sizeof bounds);
+    float near_plane=native_near,far_plane=native_far;
+    int viewport[4];
+    if(rts_adaptive_clip(eye,camera_pitch,fov,bounds[1],bounds,&near_plane,&far_plane)&&
+       (near_plane!=native_near||far_plane!=native_far)&&
+       read_at((uintptr_t)DK2ML_Arg(regs,1),viewport,sizeof viewport)&&viewport[2]>0&&viewport[3]>0){
+        set_projection(render_director_copy,(float)viewport[2],(float)viewport[3],fov,near_plane,far_plane);
+        render_director_camera=(uintptr_t)render_director_copy;
+        DK2ML_SetArg(regs,2,render_director_camera);
+    }
+    return true;
 }
 static bool render_camera_matches(uintptr_t camera,uintptr_t mission){
     if(!camera||!mission)return false;
@@ -30,7 +67,7 @@ static bool render_camera_matches(uintptr_t camera,uintptr_t mission){
 static int shadow_camera_pre(DK2ML_Regs *regs,void *user){
     (void)user;
     uintptr_t renderer=(uintptr_t)DK2ML_Arg(regs,0),camera=(uintptr_t)DK2ML_Arg(regs,1);
-    uintptr_t mission=render_mission_camera(),light=0;
+    uintptr_t mission=render_scene_camera(renderer),light=0;
     if(!renderer||!render_camera_matches(camera,mission)||
         !read_at(render_directional_light,&light,sizeof light)||!light)return DK2ML_CALL_ORIGINAL;
     uintptr_t map=renderer+renderer_map_off;
@@ -61,7 +98,7 @@ static int shadow_camera_pre(DK2ML_Regs *regs,void *user){
 }
 static int cull_camera_pre(DK2ML_Regs *regs,void *user){
     (void)user;regs->scratch[0]=0;
-    uintptr_t renderer=(uintptr_t)DK2ML_Arg(regs,0),mission=render_mission_camera();
+    uintptr_t renderer=(uintptr_t)DK2ML_Arg(regs,0),mission=render_scene_camera(renderer);
     if(!renderer||!mission||render_cull_owner)return DK2ML_CALL_ORIGINAL;
     uintptr_t camera=renderer+renderer_camera_off;
     // Never modify the live mission camera. Upstream BuildRenderLists uses

@@ -19,7 +19,8 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 - With CRD 0.10.27 loaded, verify all camera contracts resolve. An unrelated DLL change or relocated addresses must not disable matching contracts; missing/ambiguous contracts leave other compatible features and standalone TOC available. CRD absent: standalone unchanged.
 - Replay with tracking on: Q/E adjusts orbit using CRD sensitivity, no duplicated input for already bound keys; wheel zoom passes through and automatic squad tracking remains active. CRD standalone highlights retain framing through the return, with tracking on and off.
 - Toggle tracking via Numpad 0 and CRD menu, including while TOC was turning or dragging; TOC never restores its old pre-director pose. When ownership returns, TOC adopts the live pose and old motion does not resume. Check pause, seek/restart, map exit, disabled TOC and menu/focus gating.
-- CRD owns its own projection/rendering during tracking and highlights. TOC's normal camera and rendering corrections resume outside CRD ownership. No CRD config edits, synthetic keys, or upstream hooks.
+- CRD supplies the camera pose and field of view and manages highlight slow motion. TOC applies its adaptive clipping to a render-only copy and keeps SSAO, fog, shadow and culling corrections active on the actual tracking or highlight camera through the return blend. Verify with MSAA, FXAA and AA disabled, including when tracking starts from the stock camera. With CRD idle or TOC disabled, verify regular ownership and texture restoration. Keep CRD's configuration and existing input handling intact.
+- When CRD's HUD-only callback matches, keep the replay controls visible and clickable during zoom highlights. Verify that native GUI traversal and CRD slow motion still run, and that disabling TOC gives CRD its original HUD behavior. An unrecognized HUD callback must leave rendering compatibility available.
 
 ## Visual behavior
 

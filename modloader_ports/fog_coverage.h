@@ -175,7 +175,7 @@ static void fog_coverage_post(DK2ML_Regs *r,void *u){
 // Scope the correction to the renderer copy of the active TOC mission camera.
 static int fog_vol_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=fog_coverage_renderer;
-    uintptr_t mission=render_mission_camera(),renderer=(uintptr_t)DK2ML_Arg(r,0);
+    uintptr_t renderer=(uintptr_t)DK2ML_Arg(r,0),mission=render_scene_camera(renderer);
     fog_coverage_renderer=fog_coverage_ready&&mission&&renderer&&
         render_camera_matches(renderer+renderer_camera_off,mission)?renderer:0;
     return DK2ML_CALL_ORIGINAL;

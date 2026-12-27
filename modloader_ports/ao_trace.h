@@ -85,9 +85,12 @@ static int ao_shader_handle(GLuint program){
 #include "ao_quality.h"
 #include "ao_fog_plane.h"
 static int ao_game_pre(DK2ML_Regs *r,void *u){
-    (void)u;r->scratch[1]=0;
+    (void)u;
+    r->scratch[0]=r->scratch[1]=0;
+    // The outer frame keeps its camera copy until RenderGame returns.
+    if(!render_director_renderer&&render_director_begin(r))r->scratch[0]=1;
     if(!ao_ready||ao_experiment.active)return DK2ML_CALL_ORIGINAL;
-    uintptr_t mission=render_mission_camera(),renderer=(uintptr_t)DK2ML_Arg(r,0);
+    uintptr_t renderer=(uintptr_t)DK2ML_Arg(r,0),mission=render_scene_camera(renderer);
     HGLRC context=wglGetCurrentContext();
     if(!renderer||!context||(!mission&&!ao_precision.texture))return DK2ML_CALL_ORIGINAL;
     // Keep ownership-based restoration when the player returns to vanilla.
@@ -101,7 +104,9 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
     return DK2ML_CALL_ORIGINAL;
 }
 static void ao_game_post(DK2ML_Regs *r,void *u){
-    (void)u;if(r->scratch[1])ao_experiment_end();
+    (void)u;
+    if(r->scratch[1])ao_experiment_end();
+    if(r->scratch[0])render_director_renderer=render_director_camera=0;
 }
 // Check the native ABI and import contracts consumed by the corrections.
 static void *ao115_gl_target(uintptr_t call_rva,uintptr_t slot,const char *name){
@@ -123,12 +128,19 @@ static void install_ao_rendering(void){
     if(!camera_116||!render_camera_size)return;
     uintptr_t game=(uintptr_t)api->ResolveSymbol("GameRenderer::RenderGame");
     uintptr_t request=(uintptr_t)api->ResolveSymbol("CShaderManager::RequestShader");
+    static const unsigned char scene_call[]={0xe8,0xe4,0xa0,0xfb,0xff};
+    unsigned char call[sizeof scene_call];
+    if(game!=image+0x15ccb0||!render_symbol_in_image(game,true)||
+       !read_at(image+0x1a2bc7,call,sizeof call)||memcmp(call,scene_call,sizeof call)||
+       api->CreateSafeHook((void*)game,ao_game_pre,ao_game_post,NULL)!=DK2ML_OK||
+       api->EnableHook((void*)game)!=DK2ML_OK){
+        api->Log("TOC rendering corrections unavailable on 116: scene hook contract");return;
+    }
     static const unsigned char table_code[]={0x3b,0x82,0x48,0,0x02,0,0x7d,0x10,0x48,0x8b,0xc8,0x48,0x8b,0x82,0x40,0,0x02,0,0x48,0x8d,0x14,0xc8,0xeb,0x07,0x48,0x8b,0x92,0x40,0,0x02,0};
     unsigned char actual[sizeof table_code];
     // Exact symbol RVAs and table layout; do not compare a shared hook's
     // entry bytes after another plugin has installed its detour.
-    if(game!=image+0x15ccb0||request!=image+0x1d3c20||
-       !render_symbol_in_image(game,true)||!render_symbol_in_image(request,true)||
+    if(request!=image+0x1d3c20||!render_symbol_in_image(request,true)||
        !read_at(image+0x15fc58,actual,sizeof actual)||memcmp(actual,table_code,sizeof actual)){
         api->Log("TOC AO rendering corrections unavailable on 116: game/shader registry contract");return;
     }
@@ -139,21 +151,27 @@ static void install_ao_rendering(void){
         api->Log("TOC AO rendering corrections unavailable on 116: GL import contract");return;
     }
     ao_shader_manager_global=(uintptr_t)&ao_request_manager_116;
-    void *targets[]={(void*)request,(void*)game,elements,arrays};
-    DK2ML_PreFn pre[]={ao_shader_pre,ao_game_pre,ao_draw_pre,ao_draw_pre};
-    DK2ML_PostFn post[]={ao_shader115_post,ao_game_post,NULL,NULL};
+    void *targets[]={(void*)request,elements,arrays};
+    DK2ML_PreFn pre[]={ao_shader_pre,ao_draw_pre,ao_draw_pre};
+    DK2ML_PostFn post[]={ao_shader115_post,NULL,NULL};
     unsigned created=0,enabled_count=0;
-    for(;created<4;created++)
-        if(api->CreateSafeHook(targets[created],pre[created],post[created],created==3?(void*)1:NULL)!=DK2ML_OK)break;
-    if(created==4){
-        for(;enabled_count<4;enabled_count++)
+    for(;created<3;created++)
+        if(api->CreateSafeHook(targets[created],pre[created],post[created],created==2?(void*)1:NULL)!=DK2ML_OK)break;
+    if(created==3){
+        for(;enabled_count<3;enabled_count++)
             if(api->EnableHook(targets[enabled_count])!=DK2ML_OK)break;
     }
-    if(enabled_count!=4){
+    if(enabled_count!=3){
         for(unsigned i=0;i<enabled_count;i++)api->DisableHook(targets[i]);
         api->Log("TOC AO rendering corrections unavailable on 116: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
     api->Log("TOC AO rendering corrections ready (116): pixel blur/composite, R32F depth and analytical height fog.");
+}
+static void render_plugins_loaded(const DK2ML_Event *event,void *user){
+    crd_plugins_loaded(event,user);
+    // Register after CRD's initialization. The loader runs pre-hooks in
+    // creation order, so TOC receives the final camera argument.
+    install_ao_rendering();
 }
 #endif
