@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.75-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.76-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -36,8 +36,9 @@ static bool active,panning,rotating,swallowed_middle;
 static bool swallowed[256];
 static bool locked_view;
 typedef enum {
-    CAMERA_SWITCH_VIEW, CAMERA_TURN_LEFT, CAMERA_TURN_RIGHT, CAMERA_RESET_ORIENTATION,
+    CAMERA_SWITCH_VIEW, CAMERA_TURN_LEFT, CAMERA_TURN_RIGHT,
     CAMERA_PAN_FORWARD, CAMERA_PAN_LEFT, CAMERA_PAN_BACKWARD, CAMERA_PAN_RIGHT,
+    CAMERA_RESET_ORIENTATION,
     CAMERA_HOTKEY_COUNT
 } CameraHotkey;
 static struct CameraBinding {
@@ -48,20 +49,22 @@ static struct CameraBinding {
     [CAMERA_SWITCH_VIEW]={L"ToggleKey","Toggle top-down view","Look straight down to place waypoints precisely. Snaps to the nearest 90-degree step from the starting heading. Press again to return to free view. Default: Caps Lock.",VK_CAPITAL,0,0},
     [CAMERA_TURN_LEFT]={L"TurnLeftKey","Turn left 45 degrees","Default: Q. Hold Shift to turn faster.",'Q',0,0},
     [CAMERA_TURN_RIGHT]={L"TurnRightKey","Turn right 45 degrees","Default: E. Hold Shift to turn faster.",'E',0,0},
-    [CAMERA_RESET_ORIENTATION]={L"ResetOrientationKey","Reset orientation (Alt + key)","Default: Alt+Home. Hold Alt when using this shortcut.",VK_HOME,0,0},
     [CAMERA_PAN_FORWARD]={L"PanForwardKey","Pan forward","Default: W. Hold Shift for precision panning.",'W',0,0},
     [CAMERA_PAN_LEFT]={L"PanLeftKey","Pan left","Default: A. Hold Shift for precision panning.",'A',0,0},
     [CAMERA_PAN_BACKWARD]={L"PanBackwardKey","Pan backward","Default: S. Hold Shift for precision panning.",'S',0,0},
     [CAMERA_PAN_RIGHT]={L"PanRightKey","Pan right","Default: D. Hold Shift for precision panning.",'D',0,0},
+    [CAMERA_RESET_ORIENTATION]={L"ResetOrientationKey","Reset orientation key","Default: Home. Choose the modifier separately.",VK_HOME,0,0},
 };
+enum { RESET_MOD_SHIFT=1, RESET_MOD_CTRL=2, RESET_MOD_ALT=4 };
+static const char *const reset_modifier_choices[]={
+    "None","Shift","Ctrl","Ctrl+Shift","Alt","Alt+Shift","Ctrl+Alt","Ctrl+Alt+Shift"
+};
+static int reset_modifier=RESET_MOD_ALT;
 static uintptr_t owner,map_owner,editor_slot;
-static struct {
-    float impulse[3],position[3],actual_position[3],angles[3];
-} stock_pose;
 static float saved_yaw,saved_pitch;
 static const float locked_pitch=-90.0f;
 static float stock_min_height,stock_max_height;
-enum { FREE_ZOOM_MIN_DEFAULT=10, FREE_ZOOM_MAX_DEFAULT=145 };
+enum { FREE_ZOOM_MIN_DEFAULT=3, FREE_ZOOM_MAX_DEFAULT=180 };
 static int free_zoom_min=FREE_ZOOM_MIN_DEFAULT,free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
 static bool (*imgui_zoom_slider)(const char *,int,void *,const void *,const void *,const char *,int);
 static int64_t imgui_zoom_int_type;
@@ -69,7 +72,7 @@ static HWND hooked_window;
 static WNDPROC original_proc;
 static POINT last_pointer;
 static MouseDragFilter drag_filter;
-static bool smooth_mouse_pan=true,smooth_replay_camera=true,drag_settling;
+static bool smooth_replay_camera=true,drag_settling;
 static float drag_settle_elapsed;
 static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
 static float pitch,tilt_offset,initial_yaw,initial_tilt_offset,camera_fov;
@@ -133,9 +136,6 @@ static bool context(uintptr_t *client,uintptr_t *map){
         read_at(*client+0x28,map,8)&&*map;
 }
 #include "crd_compat.h"
-static bool display_effects_active(void){
-    return enabled&&active;
-}
 static bool input_allowed(HWND window){
     uintptr_t client,map,gui=0,manager=0,list=0,top=0,base=0;
     uintptr_t stack_offset=camera_113?0x70:0x68;
@@ -171,26 +171,15 @@ static void suspend_camera(void){
     swallowed_middle=false;
     memset(swallowed,0,sizeof swallowed);
 }
-static void hand_back_camera(void){
-    if(!active)return;
-    uintptr_t client,map;
-    unsigned char existing_free=0;
-    if(context(&client,&map)&&client==owner&&map==map_owner&&
-       read_at(client+freelook_offset,&existing_free,sizeof(existing_free))&&!existing_free){
-        uintptr_t camera=client+camera_offset;
-        if(write_at(camera,&stock_pose,sizeof(stock_pose))){
-            update_view_matrix((void*)camera);
-            log_text(3,"Fluid Free Camera: restored stock camera pose.");
-        }
-    }
-    suspend_camera();
-}
 static bool activate(HWND window){
     uintptr_t client,map;
     if(!input_allowed(window)||!context(&client,&map))return false;
     if(active&&client==owner&&map==map_owner)return true;
     uintptr_t camera=client+camera_offset;
     float view[16],native_fov;unsigned char existing_free=0;
+    struct {
+        float impulse[3],position[3],actual_position[3],angles[3];
+    } stock_pose;
     if(!read_at(client+freelook_offset,&existing_free,1)||existing_free||
         !read_at(camera,&stock_pose,sizeof(stock_pose)))return false;
     if(!read_at(camera+0x30,view,sizeof(view))||
@@ -256,7 +245,7 @@ static bool ground_at(HWND window,float x,float y,float hit[2]){
 // Optional main-thread interface for the native enemy-contact mod. No hooks or
 // game memory writes occur here; camera_update owns the normal camera pose.
 __declspec(dllexport) bool DK2RTSCamera_PanToContact(float x,float z){
-    if(!enabled||!isfinite(x)||!isfinite(z)||!hooked_window||!activate(hooked_window))return false;
+    if(!isfinite(x)||!isfinite(z)||!hooked_window||!activate(hooked_window))return false;
     release_drag();pan_velocity_x=pan_velocity_z=0;
     contact_from_x=anchor_x;contact_from_z=anchor_z;
     contact_to_x=x;contact_to_z=z;contact_elapsed=0;contact_pan=true;contact_framing=false;
@@ -269,7 +258,7 @@ __declspec(dllexport) bool DK2RTSCamera_FrameContactMode(float ex,float ey,float
         float sx,float sy,float sz,bool allow_zoom,int mode){
     if(mode<FRAME_MINIMUM||mode>FRAME_ENEMY_FOCUSED)return false;
     FramePoint enemy={ex,ey,ez},spotter={sx,sy,sz};
-    if(!(camera_114b||camera_116)||!enabled||!frame_finite(enemy)||!frame_finite(spotter)||
+    if(!(camera_114b||camera_116)||!frame_finite(enemy)||!frame_finite(spotter)||
        !hooked_window||!activate(hooked_window))return false;
     /* Do not interrupt an explicit manual camera gesture or angle transition. */
     if(panning||rotating||drag_settling||turn_duration>0||
@@ -310,6 +299,10 @@ static bool camera_key_matches(CameraHotkey action, WPARAM key){
     int bound=camera_bindings[action].key;
     return bound>0&&key==(WPARAM)bound;
 }
+static bool reset_shortcut_matches(WPARAM key,bool shift,bool ctrl,bool alt){
+    int modifiers=(shift?RESET_MOD_SHIFT:0)|(ctrl?RESET_MOD_CTRL:0)|(alt?RESET_MOD_ALT:0);
+    return modifiers==reset_modifier&&camera_key_matches(CAMERA_RESET_ORIENTATION,key);
+}
 static bool pan_key(WPARAM key){
     return camera_key_matches(CAMERA_PAN_FORWARD,key)||camera_key_matches(CAMERA_PAN_LEFT,key)||
         camera_key_matches(CAMERA_PAN_BACKWARD,key)||camera_key_matches(CAMERA_PAN_RIGHT,key);
@@ -323,15 +316,16 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
     if(key_up&&wp<256&&swallowed[wp]){swallowed[wp]=false;return 0;}
     if(key_down&&wp<256&&swallowed[wp])return 0;
     if(message==WM_MBUTTONUP&&swallowed_middle){
-        bool settle=panning&&(smooth_mouse_pan||smooth_replay_active());swallowed_middle=false;release_drag();
+        bool settle=panning;swallowed_middle=false;release_drag();
         drag_settling=settle;drag_settle_elapsed=0;return 0;
     }
     if(key_up&&(wp==VK_MENU||wp==VK_LMENU||wp==VK_RMENU)&&rotating)release_drag();
     if(message==WM_KILLFOCUS||message==WM_CANCELMODE){release_drag();pan_velocity_x=pan_velocity_z=0;swallowed_middle=false;memset(swallowed,0,sizeof(swallowed));}
     bool alt=(GetKeyState(VK_MENU)&0x8000)!=0,control=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     if(input_allowed(window)){
+        bool shift=(GetKeyState(VK_SHIFT)&0x8000)!=0;
         if(key_down&&camera_key_matches(CAMERA_SWITCH_VIEW,wp)&&
-           !(lp&((LPARAM)1<<30))&&!alt&&!control&&!(GetKeyState(VK_SHIFT)&0x8000)&&
+           !(lp&((LPARAM)1<<30))&&!alt&&!control&&!shift&&
            activate(window)){
             toggle_view_angle();
             swallowed[wp]=true;
@@ -367,14 +361,9 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
                 turn_duration=0;
                 rts_drag_target(&target_yaw,&tilt_offset,zoom,(float)(x-last_pointer.x),(float)(y-last_pointer.y));
             }
-            else if(!smooth_mouse_pan&&!smooth_replay_active()) {
-                float hit[2];if(ground_at(window,x,y,hit)){
-                    anchor_x+=drag_ground[0]-hit[0];anchor_z+=drag_ground[1]-hit[1];
-                }
-            }
             last_pointer.x=x;last_pointer.y=y;return 0;
         }
-        if(!locked_view&&key_down&&camera_key_matches(CAMERA_RESET_ORIENTATION,wp)&&alt&&!control&&activate(window)){
+        if(!locked_view&&key_down&&reset_shortcut_matches(wp,shift,control,alt)&&activate(window)){
             cancel_contact_framing();
             release_drag();pan_velocity_x=pan_velocity_z=0;
             target_yaw=initial_yaw;tilt_offset=initial_tilt_offset;
@@ -391,9 +380,8 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             float delta=remaining+step;
             bool replay=smooth_replay_active();
             float incoming_speed=turn_duration>0&&(replay||turn_speed*delta>0)?turn_speed:0;
-            bool quick=(GetKeyState(VK_SHIFT)&0x8000)!=0;
             bool extend=turn_duration>0&&!resetting_tilt&&turn_delta*step>0;
-            float duration=rts_key_turn_duration(delta,incoming_speed,replay,quick,extend);
+            float duration=rts_key_turn_duration(delta,incoming_speed,replay,shift,extend);
             target_yaw=rts_wrap(yaw+delta);
             start_turn(delta,duration,turn_duration>0&&resetting_tilt,incoming_speed);
             swallowed[wp]=true;return 0;
@@ -434,7 +422,6 @@ static bool camera_prepare(void *object){
     const bool replay=smooth_replay_active();
     enforce_free_zoom();
     if(!replay)reset_replay_velocity();
-    if(!replay&&!smooth_mouse_pan)drag_settling=false;
     if(input_allowed(hooked_window)){
         bool pan_forward=camera_key_held(CAMERA_PAN_FORWARD);
         bool pan_left=camera_key_held(CAMERA_PAN_LEFT);
@@ -494,7 +481,7 @@ static bool camera_prepare(void *object){
         }
         if(panning||drag_settling){
             RECT area;float x=(float)last_pointer.x,y=(float)last_pointer.y;
-            if((smooth_mouse_pan||replay)&&GetClientRect(hooked_window,&area)){
+            if(GetClientRect(hooked_window,&area)){
                 mouse_drag_step(&drag_filter,x,y,(float)(area.bottom-area.top),elapsed,replay);
                 if(drag_settling){
                     drag_settle_elapsed+=elapsed;
@@ -540,7 +527,7 @@ static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float 
 }
 static int projection_pre(DK2ML_Regs *regs,void *user){
     (void)user;
-    if(!projection_update_client||!enabled||!active||!regs->stack||
+    if(!projection_update_client||!active||!regs->stack||
         DK2ML_Arg(regs,0)!=projection_update_client+camera_offset)return DK2ML_CALL_ORIGINAL;
     float n=DK2ML_ArgFloat(regs,4),f=DK2ML_ArgFloat(regs,5);
     // Use the authoritative final TOC pose/FOV, even if the native camera
@@ -582,10 +569,6 @@ static int window_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     if (forwarding_window ||
         (HWND)(uintptr_t)DK2ML_Arg(regs, 0) != hooked_window) return DK2ML_CALL_ORIGINAL;
-    if(!enabled){
-        hand_back_camera();
-        return DK2ML_CALL_ORIGINAL;
-    }
     if(!outside_editor()){
         suspend_camera();
         return DK2ML_CALL_ORIGINAL;
@@ -609,8 +592,7 @@ static bool install_window_bridge(void) {
 
 static int camera_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
-    if(!enabled)hand_back_camera();
-    regs->scratch[0] = enabled && camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
+    regs->scratch[0] = camera_prepare((void *)(uintptr_t)DK2ML_Arg(regs, 0));
     regs->scratch[1] = DK2ML_Arg(regs, 0);
     projection_update_client=regs->scratch[0]?(uintptr_t)regs->scratch[1]:0;
     projection_seen=false;
@@ -621,7 +603,7 @@ static void camera_post(DK2ML_Regs *regs, void *user) {
     projection_update_client=0;
     // Post-hooks unwind in reverse creation order. Publish TOC's pose
     // after any director callback the compatibility layer did not recognize.
-    if(enabled&&regs->scratch[0]&&crd_toc_camera((uintptr_t)regs->scratch[1]))
+    if(regs->scratch[0]&&crd_toc_camera((uintptr_t)regs->scratch[1]))
         camera_finish((uintptr_t)regs->scratch[1],true);
     projection_seen=false;
 }
@@ -629,14 +611,13 @@ static void camera_post(DK2ML_Regs *regs, void *user) {
 // views and replay views where CRD may have just restored its home camera.
 static bool owns_locked_camera(uintptr_t client){
     uintptr_t current,map;
-    return enabled&&active&&locked_view&&client==owner&&
+    return active&&locked_view&&client==owner&&
         context(&current,&map)&&current==client&&map==map_owner;
 }
 static int locked_render_pre(DK2ML_Regs *regs, void *user){
     (void)user;
     uintptr_t client=(uintptr_t)DK2ML_Arg(regs,0);
-    if(!enabled)hand_back_camera();
-    else if(owns_locked_camera(client)||
+    if(owns_locked_camera(client)||
             ((crd_tracking||crd_highlight)&&api->IsReplaying()&&crd_toc_camera(client)))
         camera_finish(client,false);
     return DK2ML_CALL_ORIGINAL;
@@ -644,23 +625,14 @@ static int locked_render_pre(DK2ML_Regs *regs, void *user){
 static void frame(const DK2ML_Event *event, void *user) {
     (void)event; (void)user;
     hooked_window = (HWND)api->GetGameWindow();
-    if(!enabled)hand_back_camera();
-    else if(!outside_editor())suspend_camera();
+    if(!outside_editor())suspend_camera();
 }
-static bool keep_icons_upright = true;
 static _Thread_local bool inside_letter_batch;
 static int render_origin_offset, render_quad_offset, render_dirty_offset;
 
-static void upright_changed(const DK2ML_Option *option, void *user) {
-    (void)option; (void)user;
-    if (settings_path[0])
-        WritePrivateProfileStringW(L"Camera", L"KeepIconsUpright",
-            keep_icons_upright ? L"1" : L"0", settings_path);
-}
 typedef struct { float foot[3]; bool valid; } StatusRenderContext;
 static _Thread_local StatusRenderContext status_render;
-static bool status_at_feet=true;
-static bool fixed_ring_size=true;
+static bool fixed_ring_size;
 static void ring_size_changed(const DK2ML_Option *option,void *user) {
     (void)option;(void)user;
     if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"FixedSelectionRingSize",
@@ -678,15 +650,10 @@ static unsigned ring_texture_kind(uintptr_t object) {
         matching_endpoint_texture(texture,endpoint))return 2;
     return 0;
 }
-static void status_position_changed(const DK2ML_Option *option,void *user) {
-    (void)option;(void)user;
-    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"StatusAtFeet",
-        status_at_feet?L"1":L"0",settings_path);
-}
 static int status_batch_pre(DK2ML_Regs *regs,void *user) {
     (void)user;
     memcpy(regs->scratch,&status_render,sizeof(status_render));
-    status_render.valid=display_effects_active()&&read_at(
+    status_render.valid=active&&read_at(
         (uintptr_t)DK2ML_Arg(regs,0)+0x6c,status_render.foot,sizeof(status_render.foot));
     return DK2ML_CALL_ORIGINAL;
 }
@@ -698,25 +665,19 @@ static void prepare_trooper_status(DK2ML_Regs *regs,uintptr_t object) {
     // batches in this same function have separate call sites.
     if(!status_render.valid||!regs->stack||
         (uintptr_t)regs->stack[0]!=image+(native_rva(0x16a862,0x176db7,0x176ee7,0x16a2d6,0x18540c)))return;
-    if(status_at_feet) {
-        float size[2],origin[3],adjusted[2];
-        if(read_at(object+68,size,sizeof(size))&&upright_status_layout(
-            status_render.foot,active?yaw:0.0f,(unsigned)regs->r15,
-            (unsigned)((camera_113&&!camera_114b)?regs->rdi:regs->rsi),
-            size[0],size[1],origin,adjusted)) {
-            write_at(object+render_origin_offset,origin,sizeof(origin));
-            write_at(object+68,adjusted,sizeof(adjusted));
-        }
+    float size[2],origin[3],adjusted[2];
+    if(read_at(object+68,size,sizeof(size))&&upright_status_layout(
+        status_render.foot,active?yaw:0.0f,(unsigned)regs->r15,
+        (unsigned)((camera_113&&!camera_114b)?regs->rdi:regs->rsi),
+        size[0],size[1],origin,adjusted)) {
+        write_at(object+render_origin_offset,origin,sizeof(origin));
+        write_at(object+68,adjusted,sizeof(adjusted));
     }
-    if(active&&keep_icons_upright) {
+    if(active) {
         float angle=yaw*0.017453292519943295f;
         float basis[6]={cosf(angle),0,-sinf(angle),sinf(angle),0,cosf(angle)};
         write_at(object+36,basis,sizeof(basis));
     }
-}
-static void mouse_pan_changed(const DK2ML_Option *option,void *user){
-    (void)option;(void)user;release_drag();
-    if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"SmoothMousePan",smooth_mouse_pan?L"1":L"0",settings_path);
 }
 static void replay_smoothing_changed(const DK2ML_Option *option,void *user){
     (void)option;(void)user;
@@ -769,7 +730,6 @@ static bool register_free_zoom(void){
     return api->AddOption(&option)==DK2ML_OK;
 }
 static void draw_camera_settings(void) {
-    if(imgui_checkbox("Enable Fluid Free Camera",&enabled))settings_changed(NULL,NULL);
     if(imgui_zoom_slider){
         const int low=(int)RTS_MIN_DISTANCE,high=(int)RTS_MAX_DISTANCE;
         if(imgui_zoom_slider("Minimum free-camera zoom distance",(int)imgui_zoom_int_type,&free_zoom_min,&low,&high,"%d m",0))
@@ -777,19 +737,14 @@ static void draw_camera_settings(void) {
         if(imgui_zoom_slider("Maximum free-camera zoom distance",(int)imgui_zoom_int_type,&free_zoom_max,&low,&high,"%d m",0))
             free_zoom_changed(NULL,&free_zoom_max);
     }else imgui_text("Free-camera zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
-    if(imgui_checkbox("Smooth mouse-drag panning",&smooth_mouse_pan))mouse_pan_changed(NULL,NULL);
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
-    if(imgui_checkbox("Trooper status icons at feet",&status_at_feet))status_position_changed(NULL,NULL);
-    if (imgui_checkbox("Keep icons upright", &keep_icons_upright))
-        upright_changed(NULL, NULL);
-    imgui_text("Upright waypoint symbols and deployment portraits.");
 }
 static int letter_batch_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     regs->scratch[0] = inside_letter_batch;
     unsigned code = (unsigned)DK2ML_Arg(regs, 0);
-    inside_letter_batch = enabled && keep_icons_upright && active && upright_gocode(code);
+    inside_letter_batch = active && upright_gocode(code);
     return DK2ML_CALL_ORIGINAL;
 }
 static void letter_batch_post(DK2ML_Regs *regs, void *user) {
@@ -802,7 +757,7 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     regs->scratch[2] = 0;
     unsigned char dirty = 0;
     uintptr_t object = (uintptr_t)DK2ML_Arg(regs, 0);
-    unsigned ring_kind=fixed_ring_size&&display_effects_active()?ring_texture_kind(object):0;
+    unsigned ring_kind=fixed_ring_size&&active?ring_texture_kind(object):0;
     if(ring_kind) {
         regs->scratch[0]=object;regs->scratch[2]=ring_kind;
         unsigned char needs_update=1;write_at(object+render_dirty_offset,&needs_update,1);
@@ -810,7 +765,7 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     }
     prepare_trooper_status(regs,object);
     bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_116?CAMERA_BUILD_116:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
-    if (enabled && keep_icons_upright && active && (inside_letter_batch || action_glyph) &&
+    if (active && (inside_letter_batch || action_glyph) &&
         read_at(object + render_dirty_offset, &dirty, sizeof(dirty)) && dirty) {
         regs->scratch[0] = object;
         float heading = yaw;
@@ -829,7 +784,7 @@ static void letter_quad_post(DK2ML_Regs *regs, void *user) {
         !read_at(object + render_quad_offset, quad, sizeof(quad))) return;
     if(regs->scratch[2]) {
         bool corrected=fixed_world_ring(quad,anchor,WORLD_SELECTION_DIAMETER);
-        if(corrected&&regs->scratch[2]==2&&active&&keep_icons_upright) {
+        if(corrected&&regs->scratch[2]==2&&active) {
             for(unsigned i=0;i<4;++i) {
                 float position[3];memcpy(position,quad+i*24,sizeof(position));
                 upright_position(position,anchor,yaw);memcpy(quad+i*24,position,sizeof(position));
@@ -855,7 +810,7 @@ static void letter_quad_post(DK2ML_Regs *regs, void *user) {
 static _Thread_local float deployment_scale_probe[3];
 static int deployment_scale_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
-    if (!enabled || !keep_icons_upright || !active || !regs->stack ||
+    if (!active || !regs->stack ||
         (uintptr_t)regs->stack[0] != image + (native_rva(0x11eed2,0x1265c4,0x126b66,0x11dc5b,0x132e84))) return DK2ML_CALL_ORIGINAL;
     upright_scale_probe(yaw, deployment_scale_probe);
     DK2ML_SetArg(regs, camera_116 ? 1 : 2, (uintptr_t)deployment_scale_probe);
@@ -868,23 +823,10 @@ static bool install_upright_icons(void) {
     if (api->GetFieldOffset("GameRenderer","m_selectionTexture") != (int)native_rva(0x840,0x888,0x88c,0x88c,0x88c) ||
         render_origin_offset != 24 || render_quad_offset != 92 || render_dirty_offset != 16 ||
         api->GetTypeSize("Render2D::Quad") != 96) return false;
-    fixed_ring_size=GetPrivateProfileIntW(L"Camera",L"FixedSelectionRingSize",1,settings_path)!=0;
-    status_at_feet=GetPrivateProfileIntW(L"Camera",L"StatusAtFeet",1,settings_path)!=0;
-    keep_icons_upright = GetPrivateProfileIntW(L"Camera", L"KeepIconsUpright", 1, settings_path) != 0;
-    DK2ML_Option option = {0};
-    option.structSize = sizeof(option);
-    option.type = DK2ML_OPTION_BOOL;
-    option.label = "Keep icons upright";
-    option.tooltip = "Keeps waypoint go-code letters and action symbols upright during camera rotation.";
-    option.value = &keep_icons_upright;
-    option.onChange = upright_changed;
-    DK2ML_Option placement=option;
-    placement.label="Trooper status icons at feet";
-    placement.tooltip="Place the trooper status row near the selection ring.";
-    placement.value=&status_at_feet;
-    placement.onChange=status_position_changed;
-    if(api->AddOption(&placement)!=DK2ML_OK)return false;
-    DK2ML_Option ring=option;
+    fixed_ring_size=GetPrivateProfileIntW(L"Camera",L"FixedSelectionRingSize",0,settings_path)!=0;
+    DK2ML_Option ring={0};
+    ring.structSize=sizeof ring;
+    ring.type=DK2ML_OPTION_BOOL;
     ring.label="Fixed world-size selection ring";
     ring.tooltip="Keep selected, unselected and highlighted trooper rings and neutral path endpoints at the same fixed ground diameter.";
     ring.value=&fixed_ring_size;
@@ -895,24 +837,14 @@ static bool install_upright_icons(void) {
         image+native_rva(0x16d9e0,0x178510,0x178640,0x16d130,0x188370)) {
         api->Log("Camera binding failed: RenderPaths_BatchActionWaypoints");return false;
     }
-    return api->AddOption(&option) == DK2ML_OK &&
-        hook_named(camera_116 ? "Math::ProjectToScreen" : "GameGUI::ConvertMapToGUICoords",
+    return hook_named(camera_116 ? "Math::ProjectToScreen" : "GameGUI::ConvertMapToGUICoords",
                    native_rva(0x0fb3a0,0x1091c0,0x1096f0,0xfae70,0x25b1b0), deployment_scale_pre, NULL) &&
         hook_named("BatchLOSBlockerAndCoverAndROE", native_rva(0x1699c0,0x176150,0x176280,0x169590,0x184650), status_batch_pre, status_batch_post) &&
         hook_named("BatchGoCodeIcon", native_rva(0x16d6b0,0x178240,0x178370,0x16cdc0,0x188060), letter_batch_pre, letter_batch_post) &&
         hook_named("RenderObject2D::UpdateRenderData", native_rva(0x1acc30,0x1b9770,0x1b9e50,0x1aed80,0x1d0640), letter_quad_pre, letter_quad_post);
 }
-static bool register_camera_smoothing(void){
-    smooth_mouse_pan=GetPrivateProfileIntW(L"Camera",L"SmoothMousePan",1,settings_path)!=0;
+static bool register_replay_smoothing(void){
     smooth_replay_camera=GetPrivateProfileIntW(L"Camera",L"SmoothReplayCamera",1,settings_path)!=0;
-    DK2ML_Option mouse={0};
-    mouse.structSize=sizeof mouse;
-    mouse.type=DK2ML_OPTION_BOOL;
-    mouse.label="Smooth mouse-drag panning";
-    mouse.tooltip="Filter mouse jitter during regular play and replays when Smooth replay camera is disabled.";
-    mouse.value=&smooth_mouse_pan;
-    mouse.onChange=mouse_pan_changed;
-    if(api->AddOption(&mouse)!=DK2ML_OK)return false;
     DK2ML_Option replay={0};
     replay.structSize=sizeof replay;
     replay.type=DK2ML_OPTION_BOOL;
@@ -926,6 +858,17 @@ static bool valid_camera_key(int key){
     // Zero retains the existing INI convention for disabling a binding.
     return key==0||(key>=VK_BACK&&key<256&&key!=VK_SHIFT&&key!=VK_CONTROL&&key!=VK_MENU&&
         (key<VK_LSHIFT||key>VK_RMENU));
+}
+static void save_camera_shortcut(const wchar_t *ini_key,int key){
+    if(settings_path[0]){
+        wchar_t value[12];
+        swprintf(value,12,L"%d",key);
+        WritePrivateProfileStringW(L"Camera",ini_key,value,settings_path);
+    }
+}
+static void reset_modifier_changed(const DK2ML_Option *option,void *user){
+    (void)option;(void)user;
+    save_camera_shortcut(L"ResetOrientationModifier",reset_modifier);
 }
 static void camera_key_changed(const DK2ML_Option *option,void *user){
     (void)option;
@@ -942,11 +885,7 @@ static void camera_key_changed(const DK2ML_Option *option,void *user){
         }
     }
     binding->key=key;
-    if(settings_path[0]){
-        wchar_t value[12];
-        swprintf(value,12,L"%d",key);
-        WritePrivateProfileStringW(L"Camera",binding->ini_key,value,settings_path);
-    }
+    save_camera_shortcut(binding->ini_key,key);
 }
 static bool register_camera_keys(void){
     DK2ML_Option option={0};
@@ -968,7 +907,21 @@ static bool register_camera_keys(void){
         option.user=binding;
         if(api->AddOption(&option)!=DK2ML_OK)return false;
     }
-    return true;
+    const int choice_count=sizeof reset_modifier_choices/sizeof reset_modifier_choices[0];
+    if(settings_path[0]){
+        unsigned saved=GetPrivateProfileIntW(L"Camera",L"ResetOrientationModifier",RESET_MOD_ALT,settings_path);
+        reset_modifier=saved<(unsigned)choice_count?(int)saved:RESET_MOD_ALT;
+    }
+    DK2ML_Option modifier={0};
+    modifier.structSize=sizeof modifier;
+    modifier.type=DK2ML_OPTION_CHOICE;
+    modifier.label="Reset orientation modifier";
+    modifier.tooltip="Choose which modifiers must be held with the reset key. Default: Alt.";
+    modifier.value=&reset_modifier;
+    modifier.choices=reset_modifier_choices;
+    modifier.choiceCount=choice_count;
+    modifier.onChange=reset_modifier_changed;
+    return api->AddOption(&modifier)==DK2ML_OK;
 }
 // The validator maps the game EXE into its own process. Obtain the actual
 // allocation base before selecting an RVA table, not by subtracting an assumed RVA.
@@ -1114,10 +1067,10 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         loader->GetFieldOffset("GameGUI","m_pChatBox")!=(camera_113?0xf8:0xf0) ||
         (camera_113&&!loader->IsGameMenuOpen)) {loader->Log("Camera guard failed: shared native layout/symbol checks");return 1;}
     if (
-        configure(loader, "Enable RTS camera controls", "Smooth camera movement with configurable keyboard shortcuts and Alt+middle orbit.") ||
+        configure(loader, draw_camera_settings) ||
         !register_camera_keys() ||
         !register_free_zoom() ||
-        !register_camera_smoothing() ||
+        !register_replay_smoothing() ||
         !install_window_bridge() ||
         !install_upright_icons() ||
         !hook_named("Camera::SetProjectionPerspective",native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1bfb10),projection_pre,NULL) ||
@@ -1130,8 +1083,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    shared_settings.draw=draw_camera_settings;
-    api->Log("Fluid Free Camera 1.0.75-dev");
+    api->Log("Fluid Free Camera 1.0.76-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

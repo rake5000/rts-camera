@@ -36,6 +36,7 @@ static void test_fog_get_bool(GLenum name,GLboolean *out){(void)name;*out=GL_FAL
 #include <stdlib.h>
 static void quiet(const char *format,...){(void)format;}
 static int replaying(void){return 1;}
+static int not_replaying(void){return 0;}
 static DK2ML_Status accept_option(const DK2ML_Option *option){(void)option;return DK2ML_OK;}
 static void APIENTRY fake_get_program(GLuint program,GLenum name,GLint *value){
  (void)program;(void)name;(void)value;
@@ -97,7 +98,8 @@ int main(void){
  }
  unsigned char *world=calloc(1,0x1400000),renderer[4096]={0},object[256]={0};assert(world);image=(uintptr_t)world;
  uint32_t ids[3]={40,41,42};
- static DK2ML_API fake;fake.Log=quiet;api=&fake;active=enabled=true;
+ static DK2ML_API fake;fake.Log=quiet;api=&fake;active=true;
+ assert(!fixed_ring_size);
  // Exercise the real pre/post transaction with default and non-default
  // scene framebuffer IDs. Geometry, draw state and caller stay identical.
  {
@@ -194,6 +196,16 @@ int main(void){
  fake.AddOption=accept_option;
  assert(register_camera_keys());
  assert(camera_key_matches(CAMERA_SWITCH_VIEW,VK_CAPITAL));
+ assert(reset_shortcut_matches(VK_HOME,false,false,true));
+ assert(!reset_shortcut_matches(VK_HOME,false,false,false));
+ assert(!reset_shortcut_matches(VK_HOME,true,false,true));
+ reset_modifier=RESET_MOD_CTRL|RESET_MOD_SHIFT;
+ assert(reset_shortcut_matches(VK_HOME,true,true,false));
+ assert(!reset_shortcut_matches(VK_HOME,false,false,true));
+ assert(!reset_shortcut_matches(VK_END,true,true,false));
+ reset_modifier=0;
+ assert(reset_shortcut_matches(VK_HOME,false,false,false));
+ reset_modifier=RESET_MOD_ALT;
  // The locked view and return retain the same map anchor and camera owner.
  active=true;owner=(uintptr_t)client;map_owner=123;
  // Exercise the real projection pre-hook, including a reversed native
@@ -274,7 +286,7 @@ int main(void){
   // director's movement handlers run again when TOC is inactive.
   active=true;tracking=1;highlight=returning=0;scene.r8=mission;
   assert(ao_game_pre(&scene,NULL)==DK2ML_CALL_ORIGINAL);
-  assert(!scene.scratch[0]&&scene.r8==mission&&ao_experiment.correct&&display_effects_active());
+  assert(!scene.scratch[0]&&scene.r8==mission&&ao_experiment.correct&&active);
   assert(!memcmp((void*)mission,saved_mission,sizeof saved_mission));
   ao_game_post(&scene,NULL);
   DK2ML_Regs input={0};input.rax=42;
@@ -308,25 +320,25 @@ int main(void){
   ao_ready=false;ao_get_program=NULL;
   highlight=1;scene.r8=(uintptr_t)shot;scene_stack[0]++;
   ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
-  scene_stack[0]--;enabled=false;
+  scene_stack[0]--;fake.IsReplaying=not_replaying;
   ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
   DK2ML_Regs panel={0};panel.rax=42;
   assert(crd_keep_replay_panel(&panel,NULL)==DK2ML_CALL_ORIGINAL&&panel.rax==42);
-  enabled=true;
+  fake.IsReplaying=replaying;
   assert(crd_keep_replay_panel(&panel,NULL)==DK2ML_SKIP_ORIGINAL&&panel.rax==DK2ML_CALL_ORIGINAL);
   crd_tracking=crd_highlight=crd_returning=0;
   ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
-  camera_116=false;enabled=active=true;fake.IsReplaying=NULL;
+  camera_116=false;active=true;fake.IsReplaying=NULL;
  }
  set_projection=NULL;
  initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
  initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  stock_min_height=20;stock_max_height=120;
- assert(free_zoom_min==10&&free_zoom_max==145);
- assert(clamp_camera_zoom(3)==10&&clamp_camera_zoom(180)==145&&camera_max_zoom()==145);
+ assert(free_zoom_min==3&&free_zoom_max==180);
+ assert(clamp_camera_zoom(1)==3&&clamp_camera_zoom(300)==180&&camera_max_zoom()==180);
  assert(clamp_camera_zoom(60)==60);
  free_zoom_min=1;free_zoom_max=999;normalize_free_zoom_limits(true);
- assert(free_zoom_min==3&&free_zoom_max==180&&clamp_camera_zoom(1)==3&&camera_max_zoom()==180);
+ assert(free_zoom_min==3&&free_zoom_max==300&&clamp_camera_zoom(1)==3&&camera_max_zoom()==300);
  free_zoom_min=100;free_zoom_max=90;normalize_free_zoom_limits(true);
  assert(free_zoom_min==100&&free_zoom_max==100);
  free_zoom_max=40;normalize_free_zoom_limits(false);
@@ -359,7 +371,7 @@ int main(void){
  assert(active&&!locked_view&&target_yaw==70&&target_zoom==55);
  assert(anchor_x==41&&anchor_z==23&&returning_to_free);
  assert(tilt_offset+rts_pitch(zoom)==-60.0f);
- assert(display_effects_active());
+ assert(active);
  assert(!owns_locked_camera((uintptr_t)client));
  // A live limit edit cancels adaptive framing and bounds the current pose.
  contact_pan=contact_framing=true;free_zoom_max=50;free_zoom_changed(NULL,&free_zoom_max);
@@ -406,7 +418,7 @@ int main(void){
  // Exercise actual status and deployment hooks, including B's changed count
  // register. The other register deliberately contains a misleading count.
  status_render.valid=true;status_render.foot[0]=3;status_render.foot[1]=0;status_render.foot[2]=7;
- yaw=0;status_at_feet=true;keep_icons_upright=true;
+ yaw=0;
  for(unsigned variant=112;variant<=115;++variant){
   camera_113=variant>=113;camera_114=variant>=114;camera_114b=variant==115;
   const uintptr_t status_sites[]={0x16a862,0x176db7,0x176ee7,0x16a2d6};

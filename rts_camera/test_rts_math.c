@@ -50,7 +50,8 @@ int main(void){
     assert(ao_precision_format(0x8229,true,false)==0x8229);
     assert(near(rts_pitch(3),-75));assert(near(rts_pitch(9),-75));assert(near(rts_pitch(12),-75));assert(near(rts_pitch(15),-75));assert(near(rts_pitch(180),-85));
     assert(rts_pitch(60)<rts_pitch(30)&&rts_pitch(120)<rts_pitch(60));
-    assert(rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==180);
+    assert(near(rts_pitch(300),-85));
+    assert(rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==300);
     // Adaptive depth range: normal overhead AO retains native near; near is
     // reduced only below stock height; repair reversed native ranges.
     {
@@ -155,7 +156,7 @@ int main(void){
     assert(near(sqrtf((eye[0]-10)*(eye[0]-10)+eye[1]*eye[1]+(eye[2]-20)*(eye[2]-20)),60));
     assert(near(eye[2],20));
     // Screen center must hit the same anchor at every zoom and heading.
-    for(int yaw=-180;yaw<=180;yaw+=45)for(int zoom=3;zoom<=180;zoom+=3){
+    for(int yaw=-180;yaw<=180;yaw+=45)for(int zoom=3;zoom<=300;zoom+=3){
         float hit[2];assert(rts_ground_hit(10,20,(float)yaw,(float)zoom,1920,1080,960,540,hit));
         assert(near(hit[0],10)&&near(hit[1],20));
     }

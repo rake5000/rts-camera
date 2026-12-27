@@ -17,7 +17,7 @@ static _Thread_local _Alignas(16) unsigned char render_director_copy[RENDER_CAME
 static _Thread_local uintptr_t render_director_renderer,render_director_camera;
 static uintptr_t render_mission_camera(void){
     uintptr_t client,map;unsigned char freelook=0;
-    if(!enabled||!active||!context(&client,&map)||client!=owner||map!=map_owner||
+    if(!active||!context(&client,&map)||client!=owner||map!=map_owner||
         !read_at(client+freelook_offset,&freelook,1)||freelook)return 0;
     return client+camera_offset;
 }
@@ -29,7 +29,7 @@ static uintptr_t render_scene_camera(uintptr_t renderer){
 static bool render_director_begin(DK2ML_Regs *regs){
     uintptr_t renderer=(uintptr_t)DK2ML_Arg(regs,0),current_renderer=0;
     uintptr_t camera=(uintptr_t)DK2ML_Arg(regs,2);
-    if(!enabled||!render_camera_size||!renderer||!camera||!regs->stack||
+    if(!render_camera_size||!renderer||!camera||!regs->stack||
        regs->stack[0]!=image+0x1a2bcc||crd_mode()==CRD_NONE||
        !read_at(image+0x110edd0,&current_renderer,sizeof current_renderer)||renderer!=current_renderer)
         return false;

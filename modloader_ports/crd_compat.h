@@ -90,7 +90,7 @@ static uintptr_t crd_reference(const CrdCode *code,HMODULE module,size_t match,
 }
 static int crd_keep_replay_panel(DK2ML_Regs *regs,void *user){
     (void)user;
-    if(!enabled||!api->IsReplaying())return DK2ML_CALL_ORIGINAL;
+    if(!api->IsReplaying())return DK2ML_CALL_ORIGINAL;
     // Return CALL_ORIGINAL to the outer GUI hook chain without hiding the HUD.
     regs->rax=DK2ML_CALL_ORIGINAL;
     return DK2ML_SKIP_ORIGINAL;
@@ -98,7 +98,7 @@ static int crd_keep_replay_panel(DK2ML_Regs *regs,void *user){
 static bool crd_toc_camera(uintptr_t expected_client){
     uintptr_t client,map;
     unsigned char freelook=0;
-    return enabled&&active&&context(&client,&map)&&client==owner&&map==map_owner&&
+    return active&&context(&client,&map)&&client==owner&&map==map_owner&&
         (!expected_client||client==expected_client)&&
         read_at(client+freelook_offset,&freelook,1)&&!freelook;
 }

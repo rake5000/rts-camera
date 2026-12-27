@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #define RTS_MIN_DISTANCE 3.0f
 #define RTS_TILT_NEAR_DISTANCE 15.0f
-#define RTS_MAX_DISTANCE 180.0f
+#define RTS_TILT_FAR_DISTANCE 180.0f
+#define RTS_MAX_DISTANCE 300.0f
 #define RTS_FOV 45.0f
 static inline float rts_clamp_zoom(float d){return fminf(RTS_MAX_DISTANCE,fmaxf(RTS_MIN_DISTANCE,d));}
 // Adaptive projection policy inspired by Gabriel's MIT-licensed Free Camera
@@ -49,7 +50,8 @@ static inline bool rts_adaptive_clip(const float eye[3],float pitch,float fov,
 }
 static inline float rts_wrap(float a){a=fmodf(a+180,360);if(a<0)a+=360;return a-180;}
 static inline float rts_pitch(float distance){
-    float t=logf(fmaxf(RTS_TILT_NEAR_DISTANCE,rts_clamp_zoom(distance))/RTS_TILT_NEAR_DISTANCE)/logf(RTS_MAX_DISTANCE/RTS_TILT_NEAR_DISTANCE);
+    float tilt_distance=fminf(RTS_TILT_FAR_DISTANCE,fmaxf(RTS_TILT_NEAR_DISTANCE,distance));
+    float t=logf(tilt_distance/RTS_TILT_NEAR_DISTANCE)/logf(RTS_TILT_FAR_DISTANCE/RTS_TILT_NEAR_DISTANCE);
     t=t*t*(3-2*t);return -(75+10*t);
 }
 // Exact integration of exponentially eased velocity keeps travel independent

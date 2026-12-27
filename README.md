@@ -1,8 +1,10 @@
 # Fluid Free Camera
 
-A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under Fluid Free Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
+A native Door Kickers 2 Modloader plugin with RTS-style camera controls and display adjustments for selection rings, trooper icons and waypoints. Configure it under Fluid Free Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
-Open **Modloader → Fluid Free Camera → Camera hotkeys** to rebind **Toggle top-down view**, 45-degree turns, orientation reset, and all four pan directions. The defaults are Caps Lock, Q/E, Alt+Home, and WASD. Bind the base keyboard key for each action. Hold Alt to reset orientation and Shift for faster turns or precision panning. Choose a keyboard key that is free in the camera bindings. To swap two keys, first move one action to a spare key.
+Open **Modloader → Fluid Free Camera → Camera hotkeys** to rebind **Toggle top-down view**, 45-degree turns, orientation reset, and all four pan directions. The defaults are Caps Lock, Q/E, Alt+Home, and WASD. Use **Reset orientation key** and **Reset orientation modifier** to set the reset shortcut. Choose None or any combination of Ctrl, Alt, and Shift. Hold Shift for faster turns or precision panning. Choose a keyboard key that is free in the camera bindings. To swap two keys, first move one action to a spare key.
+
+The free camera supports distances from 3 to 300 m, with a default range of 3 to 180 m. Mouse-drag panning is smoothed, icons stay upright, and trooper status icons are placed at their feet. Fixed world-size selection rings are off by default. Modloader controls whether the plugin is active.
 
 Version 1.0.71-dev renames Tactical Orbit Camera to Fluid Free Camera.
 

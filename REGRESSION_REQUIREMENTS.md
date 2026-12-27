@@ -5,16 +5,16 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 ## Input and movement
 
 - Default Caps Lock (rebindable, unmodified non-repeat press) toggles free and locked viewing angles around the same ground anchor. Preserve free yaw/pitch on return; locked pitch is straight down regardless of the native tilt on activation, locked yaw snaps relative to initial heading, and locked zoom uses native height bounds. Verify by tilting in vanilla, enabling TOC, entering the locked view, placing a waypoint, and switching back to free orbit.
-- Q/E turn 45 degrees in free view; repeated turns accumulate, preserving compatible angular velocity. Shift uses faster rotation (0.45 vs 0.75 seconds nominal). Alt+Home resets initial orientation over one second (two seconds in replay).
-- Free-camera minimum and maximum zoom default to 10 m and 145 m; both are persistent integer settings (3-180 m, 1 m steps). Changing either limit preserves minimum <= maximum by moving the other if necessary. Manual and adaptive zoom, activation, return from locked view and replay respect the configured range. Locked zoom retains native bounds. Preserve the original zoom-linked tilt curve and saved zoom settings. Extreme custom settings may still clip. Verify setting persistence, live edits, both menus and both zoom extremes.
-- Rebind the switch, each turn, reset and each pan direction in Modloader. Verify that new keys work in live play and replay, old keys pass through, modifiers keep their behavior, and restarting preserves the bindings and existing ToggleKey. Try a duplicate key and a mouse button and verify the binding stays on its previous key.
+- Q/E turn 45 degrees in free view; repeated turns accumulate, preserving compatible angular velocity. Shift uses faster rotation (0.45 vs 0.75 seconds nominal). The configurable reset shortcut defaults to Alt+Home and restores initial orientation over one second (two seconds in replay).
+- Free-camera minimum and maximum zoom default to 3 m and 180 m. Both are persistent integer settings adjustable from 3 to 300 m in 1 m steps. Changing either limit preserves minimum <= maximum by moving the other if necessary. Manual and adaptive zoom, activation, return from locked view and replay respect the configured range. Locked zoom retains native bounds. Preserve the original zoom-linked tilt curve through 180 m, hold its far tilt out to 300 m, and retain saved zoom settings. Extreme custom settings may still clip. Verify setting persistence, live edits, both menus and both zoom extremes.
+- Rebind the switch, each turn, reset and each pan direction in Modloader. Verify that new keys work in live play and replay, old keys pass through, modifiers keep their behavior, and restarting preserves the bindings and existing ToggleKey. Try a duplicate key and a mouse button and verify the binding stays on its previous key. Verify reset with no modifier, Alt, and Ctrl+Shift, including rejection of extra modifiers.
 - Wheel zoom uses 0.85 per notch; Ctrl bypasses interception. Middle drag pans around a fixed ground hit; Alt+middle drag rotates/tilts in free view. Switching to Alt during a pan transitions to rotation.
-- WASD smooth ground pan, Shift precision (0.4 speed), Ctrl bypass. Smooth mouse drag default on, settle within 0.10 seconds in live play. Replay always uses stronger velocity-based smoothing, even when live smoothing is disabled; settle within 2 seconds.
+- WASD smooth ground pan, Shift precision (0.4 speed), Ctrl bypass. Smooth mouse drag is always on and settles within 0.10 seconds in live play. The optional replay smoothing profile settles within 2 seconds.
 - Preserve native forwarding exactly once for unconsumed events and consumption of matching key/middle releases. No independent permanent window subclass. Release capture on focus loss, cancel, relevant Alt release, disable/editor/mission transitions. Preserve menu/modal capture gating, foreground ownership, map ownership and native-free-camera exclusion.
 - Do not let native camera updates overwrite the authoritative pose; preserve locked-view render-entry correction, native matrix/projection refresh, viewport changes and mission transitions.
 
 - Replay: preserve 1.5 s transition between top-down and free view, 2.1 s Q/E turns (1.4 s with Shift), 55% keyboard pan target speed, 3.5 response, velocity continuity on reversal, and replay yaw/pitch/zoom easing. Reset replay velocities on activation, suspension, blocked input and exit from replay. Contact pan lasts 1.5 s in replay versus 0.45 s live.
-- Preserve IsGameMenuOpen gating in modern builds, independent mouse-pan option registration, and the recovered 1.13/1.12 layout guards.
+- Preserve IsGameMenuOpen gating in modern builds and the recovered 1.13/1.12 layout guards.
 
 ## CRD replay integration (DK2 1.16)
 - With CRD 0.10.31, verify tracking selection, animation and input contracts resolve. An unrelated DLL change or relocated addresses must leave matching contracts available. Verify stock CRD input and camera behavior when TOC is inactive and standalone TOC when CRD is absent.
@@ -25,14 +25,14 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 
 ## Visual behavior
 
-- Adaptive projection: repair reversed positive native clip ranges before native SetProjectionPerspective, preserve native near unless camera height is below stock minimum, and extend far according to map extent and final pose. Repeated render-entry refresh must not grow far or further reduce near at a fixed pose. Verify SSAO, 3/180 m extremes, shallow tilt, large maps, both views, transitions and return to stock.
+- Adaptive projection: repair reversed positive native clip ranges before native SetProjectionPerspective, preserve native near unless camera height is below stock minimum, and extend far according to map extent and final pose. Repeated render-entry refresh must not grow far or further reduce near at a fixed pose. Verify SSAO, 3/300 m extremes, shallow tilt, large maps, both views, transitions and return to stock.
 - 114-B shadow/culling: recognize only the owned mission camera or its matching renderer copy, fit a temporary overhead orthographic shadow camera to the visible map with sunward extent and quantized size, and widen culling FOV on the renderer copy only for BuildRenderLists, restoring the exact camera on post. Unavailable bindings leave native renderer untouched and log fallback. Verify native type/symbol binding diagnostics, map and shadow stability, tall objects, zoom/tilt extremes, disabled/stock camera, replay and performance.
 
-- Keep icons upright default on: go-codes A-D, wait-for-clear and hold; distinguish non-directional action symbols from brackets and directional geometry. Preserve UVs, colors and native hit tests.
-- Trooper status icons at feet default on: native five-entry status row only, not directional LOS/cover batches.
-- Fixed world-size selection ring default on: 1.0 m diameter for selected/unselected/highlighted rings and neutral path endpoint; exclude GUI XY quads sharing textures.
+- Keep icons upright for go-codes A-D, wait-for-clear and hold; distinguish non-directional action symbols from brackets and directional geometry. Preserve UVs, colors and native hit tests.
+- Place the native five-entry trooper status row at the feet. Preserve directional LOS and cover batches.
+- Fixed world-size selection ring default off: 1.0 m diameter for selected/unselected/highlighted rings and neutral path endpoint; exclude GUI XY quads sharing textures.
 - Deployment slot scaling uses camera-right probe only at verified scale call site, retains native recursive resizing/hit areas.
-- Preserve independent switches and existing INI keys: Plugin/Enabled, Camera/ToggleKey, SmoothMousePan, KeepIconsUpright, StatusAtFeet, FixedSelectionRingSize. Enabled defaults true, toggle defaults Caps Lock.
+- Preserve saved camera bindings, zoom limits, replay smoothing, and fixed world-size ring preferences. Modloader controls plugin activation.
 
 ## Interoperability
 
