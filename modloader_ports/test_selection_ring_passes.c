@@ -86,10 +86,17 @@ int main(void){
   float tilted[16]={0,0,1,0, c,-s,0,10*s, s,c,0,-10*c, 0,0,0,1};
   assert(fog_fit_plane(tilted,p,0,2,2,&fit));
   assert(fit.min_x < -10&&fit.max_x>=2&&fit.min_z < -10&&fit.max_z>10&&!fit.far_depth);
-  // A near-horizontal view has an upward corner ray: keep native quad.
+  // The upper rays miss the ground. Bound the visible plane at the far clip.
   c=.3122499f;s=.95f;
   float shallow[16]={0,0,1,0, c,-s,0,10*s, s,c,0,-10*c, 0,0,0,1};
-  assert(!fog_fit_plane(shallow,p,0,2,2,&fit));
+  assert(fog_fit_plane(shallow,p,0,2,2,&fit));
+  assert(fit.min_x < -100&&fit.min_x > -105&&fit.max_x==2);
+  assert(fit.min_z < -100&&fit.max_z > 100&&!fit.far_depth);
+  // A level camera still sees the ground in the lower half.
+  float level[16]={1,0,0,0, 0,1,0,-10, 0,0,1,0, 0,0,0,1};
+  assert(fog_fit_plane(level,p,0,2,2,&fit));
+  assert(fit.min_z < -100&&fit.min_z > -102&&fit.max_z==2&&!fit.far_depth);
+  assert(!fog_fit_plane(level,p,-200,2,2,&fit));
   memset(v,0,sizeof v);assert(!fog_fit_plane(v,p,0,2,2,&fit));
   unsigned char quad[96]={0};
   for(int i=0;i<4;i++){float pos[3]={(i==0||i==3)?-10:10,-1,i<2?20:-20};memcpy(quad+i*24,pos,12);}
@@ -206,6 +213,8 @@ int main(void){
  reset_modifier=0;
  assert(reset_shortcut_matches(VK_HOME,false,false,false));
  free_zoom_min=27;free_zoom_max=300;
+ assert(!fog_diagnostics&&register_fog_diagnostics());
+ fog_diagnostics=true;
  smooth_replay_camera=false;fixed_ring_size=true;
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
   camera_bindings[i].key=VK_F1+i;
@@ -213,6 +222,7 @@ int main(void){
  }
  assert(register_camera_reset());
  reset_camera_options(NULL,NULL);
+ assert(!fog_diagnostics);
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
  assert(free_zoom_min==0&&free_zoom_max==180&&smooth_replay_camera&&!fixed_ring_size);
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){

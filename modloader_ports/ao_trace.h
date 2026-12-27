@@ -94,7 +94,10 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     HGLRC context=wglGetCurrentContext();
     if(!renderer||!context||(!mission&&!ao_precision.texture))return DK2ML_CALL_ORIGINAL;
     // Keep ownership-based restoration when the player returns to vanilla.
-    if(ao_experiment_begin(context,renderer,mission!=0))r->scratch[1]=1;
+    if(ao_experiment_begin(context,renderer,mission!=0)){
+        r->scratch[1]=1;
+        if(fog_diagnostics&&mission)memset(&fog_probe,0,sizeof fog_probe);
+    }
     return DK2ML_CALL_ORIGINAL;
 }
 static int ao_draw_pre(DK2ML_Regs *r,void *u){
@@ -105,7 +108,10 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
 }
 static void ao_game_post(DK2ML_Regs *r,void *u){
     (void)u;
-    if(r->scratch[1])ao_experiment_end();
+    if(r->scratch[1]){
+        if(fog_diagnostics&&ao_experiment.correct)fog_probe_finish();
+        ao_experiment_end();
+    }
     if(r->scratch[0])render_director_renderer=render_director_camera=0;
 }
 // Check the native ABI and import contracts consumed by the corrections.

@@ -51,11 +51,24 @@ static bool ap_ready(void){
     }
     return ao_plane.program&&ao_plane.vao;
 }
+// Only count the existing tests. No extra GL queries or changes to draw eligibility.
+static _Thread_local struct {
+    unsigned caller,quad,state,stencil,shader,camera,map,uniforms,geometry,applied;
+} fog_probe;
+static void fog_probe_finish(void){
+    api->Log("TOC FOG capture: caller=%u quad=%u depth/stencil=%u bit40=%u shader=%u camera=%u map=%u uniforms=%u geometry=%u applied=%u",
+        fog_probe.caller,fog_probe.quad,fog_probe.state,fog_probe.stencil,fog_probe.shader,
+        fog_probe.camera,fog_probe.map,fog_probe.uniforms,fog_probe.geometry,fog_probe.applied);
+    fog_diagnostics=false;
+}
 static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
     if(!ao_experiment.correct||!r->stack||
-       fog_rva(r->stack[0])!=0x1c9c29u||arrays||
-       DK2ML_Arg(r,0)!=GL_TRIANGLES||DK2ML_Arg(r,1)!=6||DK2ML_Arg(r,2)!=GL_UNSIGNED_SHORT||
-       glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST))return false;
+       fog_rva(r->stack[0])!=0x1c9c29u||arrays)return false;
+    if(fog_diagnostics)++fog_probe.caller;
+    if(DK2ML_Arg(r,0)!=GL_TRIANGLES||DK2ML_Arg(r,1)!=6||DK2ML_Arg(r,2)!=GL_UNSIGNED_SHORT)return false;
+    if(fog_diagnostics)++fog_probe.quad;
+    if(glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST))return false;
+    if(fog_diagnostics)++fog_probe.state;
     // The verified top face is a depth-independent replacement of bit 40
     // on both faces. This is intentionally not a broad shader or GL hook.
     GLint front[4],back[4],p=0,bits=0;
@@ -63,27 +76,42 @@ static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
     glGetIntegerv(GL_STENCIL_WRITEMASK,&front[2]);glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS,&front[3]);
     glGetIntegerv(0x8800,&back[0]);glGetIntegerv(0x8ca3,&back[1]);glGetIntegerv(0x8ca5,&back[2]);
     glGetIntegerv(0x8803,&back[3]);
+    if(fog_diagnostics&&fog_probe.state<=3)
+        api->Log("TOC FOG stencil: front=%x/%x/%x/%x back=%x/%x/%x/%x",
+            front[0],front[1],front[2],front[3],back[0],back[1],back[2],back[3]);
     if(!ao115_fog_top_state((unsigned)front[0],(unsigned)front[1],(unsigned)front[2],(unsigned)front[3])||
        !ao115_fog_top_state((unsigned)back[0],(unsigned)back[1],(unsigned)back[2],(unsigned)back[3]))return false;
+    if(fog_diagnostics)++fog_probe.stencil;
     glGetIntegerv(GL_STENCIL_BITS,&bits);if(bits<7)return false;
     glGetIntegerv(0x8b8d,&p);if(p<=0)return false;
     int h=ao_shader_handle((GLuint)p);
     if(h<0){ao_snapshot_programs();h=ao_shader_handle((GLuint)p);}
+    if(fog_diagnostics&&fog_probe.stencil<=3)
+        api->Log("TOC FOG shader: bits=%d program=%d handle=%d vertex=%s fragment=%s",
+            bits,p,h,h<0?"unknown":ao_paths[h].vertex,h<0?"unknown":ao_paths[h].fragment);
     if(h<0||!ao_path_is(ao_paths[h].vertex,"unified.vert")||!ao_path_is(ao_paths[h].fragment,"unified.frag"))return false;
+    if(fog_diagnostics)++fog_probe.shader;
     // Scope to the active mission renderer and the actual native map
     // rectangle; use its current top height, not the 2.1m example.
     uintptr_t renderer=ao_experiment.renderer,mission=render_scene_camera(renderer);
     if(!renderer||!mission||!render_camera_matches(renderer+renderer_camera_off,mission))return false;
+    if(fog_diagnostics)++fog_probe.camera;
     uintptr_t map=renderer+renderer_map_off;
     int w=0,hgt=0;float depth[2],model[12],view[16],proj[16];
     if(!read_at(map+renderer_map_width_off,&w,sizeof w)||!read_at(map+renderer_map_height_off,&hgt,sizeof hgt)||
        !read_at(map+renderer_map_depth_off,depth,sizeof depth)||!isfinite(depth[0]))return false;
+    if(fog_diagnostics)++fog_probe.map;
     GLint ml=fog_get_uniform_location((GLuint)p,"inModelMatrix[0]"),vl=fog_get_uniform_location((GLuint)p,"inViewMatrix"),
         pl=fog_get_uniform_location((GLuint)p,"inProjMatrix");
     if(ml<0||vl<0||pl<0)return false;
     fog_get_uniform_fv((GLuint)p,ml,model);fog_get_uniform_fv((GLuint)p,vl,view);fog_get_uniform_fv((GLuint)p,pl,proj);
+    if(fog_diagnostics&&++fog_probe.uniforms<=3)
+        api->Log("TOC FOG geometry: map=%dx%d bottom=%g model=(%g %g %g %g | %g %g %g %g | %g %g %g %g) projection=%g/%g/%g/%g/%g/%g",
+            w,hgt,depth[0],model[0],model[1],model[2],model[3],model[4],model[5],model[6],model[7],
+            model[8],model[9],model[10],model[11],proj[0],proj[5],proj[10],proj[11],proj[14],proj[15]);
     AoFogRays rays;
     if(!ao_fog_top_model(model,w,hgt)||model[7]<depth[0]||!ao_fog_rays(view,proj,&rays))return false;
+    if(fog_diagnostics)++fog_probe.geometry;
     GLint vp[4]={0};glGetIntegerv(GL_VIEWPORT,vp);
     if(vp[2]<=0||vp[3]<=0||!ap_ready())return false;
     float bounds[4]={model[3],model[3]+w,model[11],model[11]+hgt};
@@ -104,6 +132,7 @@ static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
     aq_bind_vao((GLuint)vao);aq_use((GLuint)p);
     glColorMask(color[0],color[1],color[2],color[3]);
     if(cull)glEnable(GL_CULL_FACE);
+    if(fog_diagnostics)++fog_probe.applied;
     ao_experiment.seen|=AO_SEEN_ANALYTIC_FOG;
     if(ao_exp_report(AO_SEEN_ANALYTIC_FOG))
         api->Log("TOC FOG analytic top-face applied eye=(%.6g %.6g %.6g) top=%.6g bottom=%.6g bounds=(%.6g %.6g %.6g %.6g) far=%.6g inside=%d",

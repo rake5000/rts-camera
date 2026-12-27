@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.82-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.83-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -80,6 +80,8 @@ static WNDPROC original_proc;
 static POINT last_pointer;
 static MouseDragFilter drag_filter;
 static bool smooth_replay_camera=true,drag_settling;
+// Session only. Capture the next complete scene after the player opts in.
+static bool fog_diagnostics;
 static float drag_settle_elapsed;
 static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
 static float pitch,tilt_offset,initial_yaw,initial_tilt_offset,camera_fov;
@@ -804,6 +806,7 @@ static void draw_camera_settings(void) {
             view_limits_changed(NULL,NULL);
         imgui_text("0 degrees is level with the ground.");
     }else imgui_text("Zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
+    imgui_checkbox("Capture fog diagnostics",&fog_diagnostics);
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
     const CameraButtonSize automatic_size={0,0};
@@ -1009,6 +1012,7 @@ static void reset_camera_settings(void){
     orbit_pivot_height=PIVOT_HEIGHT_DEFAULT;
     highest_look_angle=HIGHEST_ANGLE_DEFAULT;
     view_limits_changed(NULL,NULL);
+    fog_diagnostics=false;
     smooth_replay_camera=true;
     replay_smoothing_changed(NULL,NULL);
     fixed_ring_size=false;
@@ -1017,6 +1021,15 @@ static void reset_camera_settings(void){
 static void reset_camera_options(const DK2ML_Option *option,void *user){
     (void)option;(void)user;
     reset_camera_settings();
+}
+static bool register_fog_diagnostics(void){
+    DK2ML_Option option={0};
+    option.structSize=sizeof option;
+    option.type=DK2ML_OPTION_BOOL;
+    option.label="Capture fog diagnostics";
+    option.tooltip="Log height fog checks for the next TOC scene in dk2ml.log. Turns itself off after capture.";
+    option.value=&fog_diagnostics;
+    return api->AddOption(&option)==DK2ML_OK;
 }
 static bool register_camera_reset(void){
     DK2ML_Option option={0};
@@ -1177,6 +1190,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !register_replay_smoothing() ||
         !install_window_bridge() ||
         !install_upright_icons() ||
+        !register_fog_diagnostics() ||
         !register_camera_reset() ||
         !hook_named("Camera::SetProjectionPerspective",native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1bfb10),projection_pre,NULL) ||
         !install_render_camera() ||
@@ -1188,7 +1202,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.82-dev");
+    api->Log("Tactical Orbit Camera 1.0.83-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
