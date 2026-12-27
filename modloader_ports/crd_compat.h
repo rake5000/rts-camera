@@ -27,14 +27,8 @@ static const char sig_after_camera[]="\x4c\x8b\xdc\x55\x41\x57\x49\x8d\xab\x78\x
 static const char mask_after_camera[]="xxxxxxxxxxxxxxxxxxxxxxx????xxxxxxxxxxxxxxxxxxxxxxx";
 static const char sig_camera_input[]="\x40\x53\x56\x41\x57\x48\x83\xec\x20\x4d\x8b\xf8\x48\x8b\xda\x8b\xf1\x81\xf9\x15\x02\x00\x00\x74\x00\x83\xf9\x1f\x74\x00\x81\xf9\xa3\x02\x00\x00\x75\x00\x66\xc7\x05\x00\x00\x00\x00\x00\x00\x80\x3d\x00\x00\x00\x00\x00";
 static const char mask_camera_input[]="xxxxxxxxxxxxxxxxxxxxxxxx?xxxx?xxxxxxx?xxx????xxxx????x";
-static const char sig_settings_input[]="\x48\x83\xec\x28\x48\x85\xc9\x0f\x84\x00\x00\x00\x00\x48\x63\x05\x00\x00\x00\x00\x48\x63\x0c\x08\x48\x3b\x0d\x00\x00\x00\x00\x0f\x85\x00\x00\x00\x00\x48\x8b\x05\x00\x00\x00\x00\x48\x83\x38\x00\x0f\x85\x00\x00\x00\x00\x48\x8b\x05\x00\x00\x00\x00\xff\x50\x58";
-static const char mask_settings_input[]="xxxxxxxxx????xxx????xxxxxxx????xx????xxx????xxxxxx????xxx????xxx";
 static const char sig_selected_operators[]="\x48\x8b\x0d\x00\x00\x00\x00\x48\x8b\x15\x00\x00\x00\x00\x48\x3b\xca\x74\x00\x44\x8b\xc6\xe8\x00\x00\x00\x00\x48\x3b\x05\x00\x00\x00\x00\x0f\x84";
 static const char mask_selected_operators[]="xxx????xxx????xxxx?xxxx????xxx????xx";
-static const char sig_group_input[]="\x40\x53\x55\x57\x48\x83\xec\x20\x49\x8b\xd8\x48\x8b\xea\x8b\xf9\x81\xf9\x02\x02\x00\x00\x75\x00\x80\x3d\x00\x00\x00\x00\x00\x74\x00\xc6\x05\x00\x00\x00\x00\x00\xb0\x01";
-static const char mask_group_input[]="xxxxxxxxxxxxxxxxxxxxxxx?xx????xx?xx????xxx";
-static const char sig_group_poll[]="\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x57\x41\x56\x41\x57\x48\x83\xec\x20\x48\x8b\xd9\x48\x85\xc9\x74\x00\x48\x8b\x05\x00\x00\x00\x00\xff\x90\x28\x01\x00\x00\x85\xc0\x74\x00\x48\x63\x05\x00\x00\x00\x00\x48\x63\x0c\x18";
-static const char mask_group_poll[]="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?xxx????xxxxxxxxx?xxx????xxxx";
 static const char sig_manual_group_camera[]="\x40\x53\x48\x83\xec\x20\x80\x3d\x00\x00\x00\x00\x00\x74\x00\x80\x3d\x00\x00\x00\x00\x00\x75\x00\x48\x8b\x05\x00\x00\x00\x00\x48\x39\x05\x00\x00\x00\x00\x74\x00\x48\x8b\x05\x00\x00\x00\x00\x48\x8b\x18\x48\x85\xdb\x74\x00";
 static const char mask_manual_group_camera[]="xxxxxxxx????xx?xx????xx?xxx????xxx????x?xxx????xxxxxxx?";
 static uintptr_t crd_tracking,crd_highlight,crd_tracked_highlight,crd_returning;
@@ -172,9 +166,6 @@ static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
 
     bool camera_work=crd_install_skip(&code,module,FIND(after_camera),sizeof mask_after_camera-1);
     bool camera_inputs=crd_install_skip(&code,module,FIND(camera_input),sizeof mask_camera_input-1);
-    bool settings_inputs=crd_install_skip(&code,module,FIND(settings_input),sizeof mask_settings_input-1);
-    bool group_messages=crd_install_skip(&code,module,FIND(group_input),sizeof mask_group_input-1);
-    bool group_keys=crd_install_skip(&code,module,FIND(group_poll),sizeof mask_group_poll-1);
     // Keep highlights available for selected operators. CRD uses this
     // camera-only mode to suppress cinematic zoom in its own manual view.
     bool group_highlights=crd_install_skip(&code,module,FIND(manual_group_camera),sizeof mask_manual_group_camera-1);
@@ -192,9 +183,8 @@ static void crd_plugins_loaded(const DK2ML_Event *event,void *user){
 #undef DATA
 #undef FIND
     free(code.bytes);
-    api->Log("TOC CRD: replay integration tracking=%d highlights=%d base-camera=%d camera-input=%d settings-hotkeys=%d group-hotkeys=%d group-highlights=%d.",
-        crd_tracking&&crd_units.list,crd_highlight!=0,camera_work,camera_inputs,settings_inputs,
-        group_messages&&group_keys,group_highlights);
+    api->Log("TOC CRD: replay integration tracking=%d highlights=%d base-camera=%d camera-input=%d group-highlights=%d.",
+        crd_tracking&&crd_units.list,crd_highlight!=0,camera_work,camera_inputs,group_highlights);
 }
 static bool crd_flag(uintptr_t address){
     unsigned char value=0;

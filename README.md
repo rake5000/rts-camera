@@ -2,6 +2,8 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under RTS Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
+Version 1.0.70-dev restores CRD's tracking-group shortcuts and settings hotkeys during TOC control. TOC still handles orbit, tilt, zoom and pan inputs.
+
 Version 1.0.69-dev gives TOC control of the base camera, zoom, projection and smoothing while active. Squad tracking supplies a ground pan target from CRD's current operator selection. TOC handles camera movement and suspends the recognized CRD camera, group and settings shortcuts in replay. The squad-tracking toggle and menu group selection remain available. CRD still supplies cinematic highlight shots and temporary slow motion.
 
 Version 1.0.68-dev keeps TOC's SSAO, fog, shadow and culling corrections active during CRD replay tracking, highlights and return blends. The renderer uses the director's current shot and field of view with TOC's adaptive clipping. CRD continues to frame the shot and manage highlight slow motion. With the recognized CRD replay-panel callback, the playback HUD stays visible and usable through close-ups.
