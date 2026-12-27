@@ -161,9 +161,9 @@ static inline bool rts_ground_hit_with_height(float x,float z,float yaw,float di
     // Bound the drag projection near the horizon, where ground rays can diverge.
     if(bounded)dy=fminf(fminf(sp,-tan_fov-0.25f)+ny*cp,-0.25f);
     if(dy>=-0.001f)return false;
-    float height=fmaxf(eye[1],min_height);
-    if(bounded)height=fmaxf(height,1.0f);
-    float t=-height/dy;hit[0]=eye[0]+dx*t;hit[1]=eye[2]+dz*t;
+    float eye_height=fmaxf(eye[1],min_height);
+    if(bounded)eye_height=fmaxf(eye_height,1.0f);
+    float t=-eye_height/dy;hit[0]=eye[0]+dx*t;hit[1]=eye[2]+dz*t;
     return isfinite(hit[0])&&isfinite(hit[1]);
 }
 static inline bool rts_ground_hit_lens(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float hit[2]){
