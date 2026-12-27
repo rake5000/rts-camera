@@ -17,7 +17,7 @@ static _Thread_local _Alignas(16) unsigned char render_director_copy[RENDER_CAME
 static _Thread_local uintptr_t render_director_renderer,render_director_camera;
 static uintptr_t render_mission_camera(void){
     uintptr_t client,map;unsigned char freelook=0;
-    if(!enabled||!active||crd_mode()!=CRD_NONE||!context(&client,&map)||client!=owner||map!=map_owner||
+    if(!enabled||!active||!context(&client,&map)||client!=owner||map!=map_owner||
         !read_at(client+freelook_offset,&freelook,1)||freelook)return 0;
     return client+camera_offset;
 }
@@ -33,6 +33,9 @@ static bool render_director_begin(DK2ML_Regs *regs){
        regs->stack[0]!=image+0x1a2bcc||crd_mode()==CRD_NONE||
        !read_at(image+0x110edd0,&current_renderer,sizeof current_renderer)||renderer!=current_renderer)
         return false;
+    uintptr_t mission=render_mission_camera();
+    if(mission&&(camera==mission||
+       !(crd_flag(crd_highlight)||crd_flag(crd_tracked_highlight)||crd_flag(crd_returning))))return false;
     // CRD can supply a separate highlight camera as arg 2. Keep the shot's
     // view and FOV, and apply TOC clipping to a copy of that exact camera.
     if(!read_at(camera,render_director_copy,render_camera_size))return false;

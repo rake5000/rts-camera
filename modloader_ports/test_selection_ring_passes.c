@@ -266,8 +266,43 @@ int main(void){
    assert(!render_director_camera&&!ao_experiment.active&&!render_scene_camera((uintptr_t)renderer));
    assert(!memcmp(shot,saved_shot,sizeof shot)&&!memcmp((void*)mission,saved_mission,sizeof saved_mission));
   }
+  // Tracking keeps the active TOC camera as the render input. The
+  // director's movement handlers run again when TOC is inactive.
+  active=true;tracking=1;highlight=returning=0;scene.r8=mission;
+  assert(ao_game_pre(&scene,NULL)==DK2ML_CALL_ORIGINAL);
+  assert(!scene.scratch[0]&&scene.r8==mission&&ao_experiment.correct&&display_effects_active());
+  assert(!memcmp((void*)mission,saved_mission,sizeof saved_mission));
+  ao_game_post(&scene,NULL);
+  DK2ML_Regs input={0};input.rax=42;
+  assert(crd_skip_camera_work(&input,NULL)==DK2ML_SKIP_ORIGINAL&&input.rax==0);
+  active=false;input.rax=42;
+  assert(crd_skip_camera_work(&input,NULL)==DK2ML_CALL_ORIGINAL&&input.rax==42);
+
+  struct {uintptr_t head,next,owner;} list={0},nodes[2]={0};
+  struct {uintptr_t info;uint32_t mask,id;float hp,origin[3];} units[]={
+   {0,1,7,10,{10,9,20}},{0,1,8,10,{14,1,12}}
+  };
+  int ally=1;units[0].info=units[1].info=(uintptr_t)&ally;
+  list.head=(uintptr_t)&list;list.next=(uintptr_t)&nodes[0];
+  nodes[0].next=(uintptr_t)&nodes[1];nodes[1].next=list.head;
+  nodes[0].owner=(uintptr_t)&units[0];nodes[1].owner=(uintptr_t)&units[1];
+  crd_units.list=(uintptr_t)&list;crd_units.ally=ally;
+  crd_units.head=0;crd_units.next=8;crd_units.owner=16;
+  crd_units.entity_template=0;crd_units.role=0;crd_units.owner_mask=8;
+  crd_units.id=12;crd_units.health=16;crd_units.origin=20;
+  uintptr_t selection[2]={0};crd_selection=(uintptr_t)selection;
+  float x,z;
+  assert(crd_pan_target(&x,&z)&&x==12&&z==16);
+  uint32_t selected=8;selection[0]=(uintptr_t)&selected;selection[1]=selection[0]+sizeof selected;
+  assert(crd_pan_target(&x,&z)&&x==14&&z==12);
+  units[1].hp=0;
+  assert(!crd_pan_target(&x,&z));
+  selection[0]=selection[1]=0;tracking=0;
+  assert(!crd_pan_target(&x,&z));
+  crd_units.list=crd_selection=0;
+
   ao_ready=false;ao_get_program=NULL;
-  scene.r8=(uintptr_t)shot;scene_stack[0]++;
+  highlight=1;scene.r8=(uintptr_t)shot;scene_stack[0]++;
   ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
   scene_stack[0]--;enabled=false;
   ao_game_pre(&scene,NULL);assert(!scene.scratch[0]&&scene.r8==(uintptr_t)shot);
