@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.76-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.77-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -68,6 +68,9 @@ enum { FREE_ZOOM_MIN_DEFAULT=3, FREE_ZOOM_MAX_DEFAULT=180 };
 static int free_zoom_min=FREE_ZOOM_MIN_DEFAULT,free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
 static bool (*imgui_zoom_slider)(const char *,int,void *,const void *,const void *,const char *,int);
 static int64_t imgui_zoom_int_type;
+typedef struct {float x,y;} CameraButtonSize;
+static bool (*imgui_camera_button)(const char *,const CameraButtonSize *);
+static const char camera_reset_label[]="Reset Fluid Free Camera to defaults";
 static HWND hooked_window;
 static WNDPROC original_proc;
 static POINT last_pointer;
@@ -712,6 +715,7 @@ static bool register_free_zoom(void){
     normalize_free_zoom_limits(true);
     // Same SliderScalar ABI and enum lookup as Gameplay Tweaks. Modloader
     // options still work if the optional shared-menu binding is unavailable.
+    imgui_camera_button=(void *)api->ResolveSymbol("ImGui::Button");
     imgui_zoom_slider=NULL;
     if(api->GetEnumValue&&api->GetEnumValue("ImGuiDataType_","ImGuiDataType_S32",&imgui_zoom_int_type)==DK2ML_OK)
         imgui_zoom_slider=(void *)api->ResolveSymbol("ImGui::SliderScalar");
@@ -729,6 +733,7 @@ static bool register_free_zoom(void){
     option.value=&free_zoom_max;option.user=&free_zoom_max;
     return api->AddOption(&option)==DK2ML_OK;
 }
+static void reset_camera_settings(void);
 static void draw_camera_settings(void) {
     if(imgui_zoom_slider){
         const int low=(int)RTS_MIN_DISTANCE,high=(int)RTS_MAX_DISTANCE;
@@ -739,6 +744,9 @@ static void draw_camera_settings(void) {
     }else imgui_text("Free-camera zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
+    const CameraButtonSize automatic_size={0,0};
+    if(imgui_camera_button&&imgui_camera_button(camera_reset_label,&automatic_size))
+        reset_camera_settings();
 }
 static int letter_batch_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
@@ -923,6 +931,36 @@ static bool register_camera_keys(void){
     modifier.onChange=reset_modifier_changed;
     return api->AddOption(&modifier)==DK2ML_OK;
 }
+static void reset_camera_settings(void){
+    for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
+        struct CameraBinding *binding=&camera_bindings[i];
+        binding->selected_key=binding->key=binding->default_key;
+        save_camera_shortcut(binding->ini_key,binding->key);
+    }
+    reset_modifier=RESET_MOD_ALT;
+    reset_modifier_changed(NULL,NULL);
+
+    free_zoom_min=FREE_ZOOM_MIN_DEFAULT;
+    free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
+    free_zoom_changed(NULL,&free_zoom_min);
+    smooth_replay_camera=true;
+    replay_smoothing_changed(NULL,NULL);
+    fixed_ring_size=false;
+    ring_size_changed(NULL,NULL);
+}
+static void reset_camera_options(const DK2ML_Option *option,void *user){
+    (void)option;(void)user;
+    reset_camera_settings();
+}
+static bool register_camera_reset(void){
+    DK2ML_Option option={0};
+    option.structSize=sizeof option;
+    option.type=DK2ML_OPTION_BUTTON;
+    option.label=camera_reset_label;
+    option.tooltip="Restore all Fluid Free Camera settings, including hotkeys, to their defaults.";
+    option.onChange=reset_camera_options;
+    return api->AddOption(&option)==DK2ML_OK;
+}
 // The validator maps the game EXE into its own process. Obtain the actual
 // allocation base before selecting an RVA table, not by subtracting an assumed RVA.
 static bool mapped_native_identity(const DK2ML_API *loader,uintptr_t symbol,unsigned version){
@@ -1073,6 +1111,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !register_replay_smoothing() ||
         !install_window_bridge() ||
         !install_upright_icons() ||
+        !register_camera_reset() ||
         !hook_named("Camera::SetProjectionPerspective",native_rva(0x19ed10,0x1aa400,0x1aaa50,0x1a0820,0x1bfb10),projection_pre,NULL) ||
         !install_render_camera() ||
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
@@ -1083,7 +1122,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Fluid Free Camera 1.0.76-dev");
+    api->Log("Fluid Free Camera 1.0.77-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
