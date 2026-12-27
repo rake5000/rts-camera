@@ -139,6 +139,11 @@ static inline void rts_pose_tilt(float x,float z,float yaw,float distance,float 
     float y=yaw*0.017453292519943295f,p=pitch*0.017453292519943295f;
     eye[0]=x+distance*cosf(p)*sinf(y);eye[1]=-distance*sinf(p);eye[2]=z+distance*cosf(p)*cosf(y);
 }
+static inline void rts_raised_pose(float x,float z,float yaw,float distance,float pitch,
+    float pivot_height,float min_height,float eye[3]){
+    rts_pose_tilt(x,z,yaw,distance,pitch,eye);
+    eye[1]=fmaxf(pivot_height+eye[1],min_height);
+}
 static inline void rts_pose(float x,float z,float yaw,float distance,float eye[3]){
     rts_pose_tilt(x,z,yaw,distance,rts_pitch(distance),eye);
 }
@@ -148,9 +153,9 @@ static inline void rts_pan(float *x,float *z,float yaw,float forward,float right
     *x+=(-sinf(y)*forward+cosf(y)*right)*distance;
     *z+=(-cosf(y)*forward-sinf(y)*right)*distance;
 }
-static inline bool rts_ground_hit_with_height(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float min_height,bool bounded,float hit[2]){
+static inline bool rts_ground_hit_with_height(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float pivot_height,float min_height,bool bounded,float hit[2]){
     if(width<1||height<1||!isfinite(distance)||distance<=0||!isfinite(fov)||fov<=1||fov>=170)return false;
-    float eye[3];rts_pose_tilt(x,z,yaw,distance,pitch,eye);
+    float eye[3];rts_raised_pose(x,z,yaw,distance,pitch,pivot_height,min_height,eye);
     float y=yaw*0.017453292519943295f,p=pitch*0.017453292519943295f;
     float sy=sinf(y),cy=cosf(y),sp=sinf(p),cp=cosf(p);
     float tan_fov=tanf(fov*0.008726646259971648f);
@@ -161,13 +166,13 @@ static inline bool rts_ground_hit_with_height(float x,float z,float yaw,float di
     // Bound the drag projection near the horizon, where ground rays can diverge.
     if(bounded)dy=fminf(fminf(sp,-tan_fov-0.25f)+ny*cp,-0.25f);
     if(dy>=-0.001f)return false;
-    float eye_height=fmaxf(eye[1],min_height);
+    float eye_height=eye[1];
     if(bounded)eye_height=fmaxf(eye_height,1.0f);
     float t=-eye_height/dy;hit[0]=eye[0]+dx*t;hit[1]=eye[2]+dz*t;
     return isfinite(hit[0])&&isfinite(hit[1]);
 }
 static inline bool rts_ground_hit_lens(float x,float z,float yaw,float distance,float pitch,float fov,int width,int height,float px,float py,float hit[2]){
-    return rts_ground_hit_with_height(x,z,yaw,distance,pitch,fov,width,height,px,py,0,false,hit);
+    return rts_ground_hit_with_height(x,z,yaw,distance,pitch,fov,width,height,px,py,0,0,false,hit);
 }
 static inline bool rts_ground_hit_tilt(float x,float z,float yaw,float distance,float pitch,int width,int height,float px,float py,float hit[2]){
     return rts_ground_hit_lens(x,z,yaw,distance,pitch,RTS_FOV,width,height,px,py,hit);

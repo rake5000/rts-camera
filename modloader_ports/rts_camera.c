@@ -65,8 +65,9 @@ static float saved_yaw,saved_pitch;
 static const float locked_pitch=-90.0f;
 static float stock_min_height;
 enum { FREE_ZOOM_MIN_DEFAULT=3, FREE_ZOOM_MAX_DEFAULT=180 };
-enum { MIN_HEIGHT_DEFAULT=2, HIGHEST_ANGLE_DEFAULT=5, HIGHEST_ANGLE_LIMIT=30 };
-static int min_camera_height=MIN_HEIGHT_DEFAULT,highest_look_angle=HIGHEST_ANGLE_DEFAULT;
+enum { MIN_HEIGHT_DEFAULT=2, PIVOT_HEIGHT_DEFAULT=2, HIGHEST_ANGLE_DEFAULT=5, HIGHEST_ANGLE_LIMIT=30 };
+static int min_camera_height=MIN_HEIGHT_DEFAULT,orbit_pivot_height=PIVOT_HEIGHT_DEFAULT;
+static int highest_look_angle=HIGHEST_ANGLE_DEFAULT;
 static int free_zoom_min=FREE_ZOOM_MIN_DEFAULT,free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
 static bool (*imgui_zoom_slider)(const char *,int,void *,const void *,const void *,const char *,int);
 static int64_t imgui_zoom_int_type;
@@ -188,9 +189,11 @@ static bool activate(HWND window){
         !read_at(camera,&stock_pose,sizeof(stock_pose)))return false;
     if(!read_at(camera+0x30,view,sizeof(view))||
        !read_at(camera+fov_offset,&native_fov,4)||
-       !isfinite(native_fov)||native_fov<=1||native_fov>=170||
-       !rts_adopt_pose(stock_pose.actual_position,view+8,stock_pose.angles[1],
-                       &anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
+       !isfinite(native_fov)||native_fov<=1||native_fov>=170)return false;
+    float *eye=stock_pose.actual_position;
+    const float relative_eye[3]={eye[0],eye[1]-(float)orbit_pivot_height,eye[2]};
+    if(!rts_adopt_pose(relative_eye,view+8,stock_pose.angles[1],&anchor_x,&anchor_z,&yaw,&zoom,&pitch)&&
+       !rts_adopt_pose(eye,view+8,stock_pose.angles[1],&anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
     float stock_max_height;
     if(!read_at(camera+112,&stock_min_height,4)||!read_at(camera+bounds_offset+16,&stock_max_height,4)||
        !isfinite(stock_min_height)||!isfinite(stock_max_height)||stock_max_height<stock_min_height)return false;
@@ -239,13 +242,12 @@ static void toggle_view_angle(void){
     returning_to_free=!locked_view;
 }
 static void camera_eye(float eye[3]){
-    rts_pose_tilt(anchor_x,anchor_z,yaw,zoom,pitch,eye);
-    eye[1]=fmaxf(eye[1],(float)min_camera_height);
+    rts_raised_pose(anchor_x,anchor_z,yaw,zoom,pitch,(float)orbit_pivot_height,(float)min_camera_height,eye);
 }
 static bool ground_at(HWND window,float x,float y,float hit[2]){
     RECT r;if(!GetClientRect(window,&r))return false;
     return rts_ground_hit_with_height(anchor_x,anchor_z,yaw,zoom,pitch,camera_fov,
-        r.right-r.left,r.bottom-r.top,x,y,(float)min_camera_height,pitch>-25.0f,hit);
+        r.right-r.left,r.bottom-r.top,x,y,(float)orbit_pivot_height,(float)min_camera_height,pitch>-25.0f,hit);
 }
 // Optional main-thread interface for the native enemy-contact mod. No hooks or
 // game memory writes occur here; camera_update owns the normal camera pose.
@@ -518,7 +520,6 @@ static bool camera_prepare(void *object){
     uintptr_t camera=client+camera_offset;
     enforce_zoom_limits();
     if(locked_view&&turn_duration==0)pitch=locked_pitch;
-    // The orbit anchor stays on the map plane. The camera eye has a configurable height floor.
     put_pose(camera);return true;
 }
 static bool adapt_projection(uintptr_t camera,float fov,float *near_plane,float *far_plane){
@@ -713,6 +714,7 @@ static void free_zoom_changed(const DK2ML_Option *option,void *user){
 }
 static void normalize_view_limits(void){
     min_camera_height=(int)fminf(5,fmaxf(0,(float)min_camera_height));
+    orbit_pivot_height=(int)fminf(5,fmaxf(0,(float)orbit_pivot_height));
     highest_look_angle=(int)rts_clamp_pitch((float)highest_look_angle,HIGHEST_ANGLE_LIMIT);
 }
 static void view_limits_changed(const DK2ML_Option *option,void *user){
@@ -726,17 +728,21 @@ static void view_limits_changed(const DK2ML_Option *option,void *user){
         wchar_t value[12];
         swprintf(value,12,L"%d",min_camera_height);
         WritePrivateProfileStringW(L"Camera",L"MinimumCameraHeight",value,settings_path);
+        swprintf(value,12,L"%d",orbit_pivot_height);
+        WritePrivateProfileStringW(L"Camera",L"OrbitPivotHeight",value,settings_path);
         swprintf(value,12,L"%d",highest_look_angle);
         WritePrivateProfileStringW(L"Camera",L"HighestLookAngle",value,settings_path);
     }
 }
 static const char height_label[]="Minimum camera height";
+static const char pivot_label[]="Orbit pivot height";
 static const char angle_label[]="Highest look angle";
 static bool register_free_zoom(void){
     free_zoom_min=(int)GetPrivateProfileIntW(L"Camera",L"FreeZoomMin",FREE_ZOOM_MIN_DEFAULT,settings_path);
     free_zoom_max=(int)GetPrivateProfileIntW(L"Camera",L"FreeZoomMax",FREE_ZOOM_MAX_DEFAULT,settings_path);
     normalize_free_zoom_limits(true);
     min_camera_height=(int)GetPrivateProfileIntW(L"Camera",L"MinimumCameraHeight",MIN_HEIGHT_DEFAULT,settings_path);
+    orbit_pivot_height=(int)GetPrivateProfileIntW(L"Camera",L"OrbitPivotHeight",PIVOT_HEIGHT_DEFAULT,settings_path);
     highest_look_angle=(int)GetPrivateProfileIntW(L"Camera",L"HighestLookAngle",HIGHEST_ANGLE_DEFAULT,settings_path);
     normalize_view_limits();
     // Same SliderScalar ABI and enum lookup as Gameplay Tweaks. Modloader
@@ -763,6 +769,10 @@ static bool register_free_zoom(void){
     option.value=&min_camera_height;option.min=0;option.max=5;option.format="%d m";
     option.onChange=view_limits_changed;option.user=NULL;
     if(api->AddOption(&option)!=DK2ML_OK)return false;
+    option.label=pivot_label;
+    option.tooltip="Height of the point the camera rotates around. 0 m is the map floor. Default: 2 m.";
+    option.value=&orbit_pivot_height;
+    if(api->AddOption(&option)!=DK2ML_OK)return false;
     option.label=angle_label;
     option.tooltip="How far up you can tilt. 0 degrees is level with the ground. Negative looks down, positive looks up. Default: 5 degrees.";
     option.value=&highest_look_angle;option.min=-90;option.max=HIGHEST_ANGLE_LIMIT;option.format="%+d deg";
@@ -778,6 +788,8 @@ static void draw_camera_settings(void) {
             free_zoom_changed(NULL,&free_zoom_max);
         const int ground=0,height_max=5,down=-90,up=HIGHEST_ANGLE_LIMIT;
         if(imgui_zoom_slider(height_label,(int)imgui_zoom_int_type,&min_camera_height,&ground,&height_max,"%d m",0))
+            view_limits_changed(NULL,NULL);
+        if(imgui_zoom_slider(pivot_label,(int)imgui_zoom_int_type,&orbit_pivot_height,&ground,&height_max,"%d m",0))
             view_limits_changed(NULL,NULL);
         if(imgui_zoom_slider(angle_label,(int)imgui_zoom_int_type,&highest_look_angle,&down,&up,"%+d deg",0))
             view_limits_changed(NULL,NULL);
@@ -985,6 +997,7 @@ static void reset_camera_settings(void){
     free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
     free_zoom_changed(NULL,&free_zoom_min);
     min_camera_height=MIN_HEIGHT_DEFAULT;
+    orbit_pivot_height=PIVOT_HEIGHT_DEFAULT;
     highest_look_angle=HIGHEST_ANGLE_DEFAULT;
     view_limits_changed(NULL,NULL);
     smooth_replay_camera=true;

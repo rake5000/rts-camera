@@ -248,10 +248,17 @@ int main(void){
     float bad_eye[3]={0,0,0},bad_back[3]={0,0,1},ax,az,ay,ad,ap;
     assert(!rts_adopt_pose(bad_eye,bad_back,0,&ax,&az,&ay,&ad,&ap));
     assert(!rts_ground_hit_lens(0,0,0,40,-90,NAN,1920,1080,960,540,narrow));
-    assert(rts_ground_hit_with_height(0,0,0,40,5,45,1920,1080,960,400,2,true,narrow));
-    assert(rts_ground_hit_with_height(0,0,0,40,5,45,1920,1080,960,680,2,true,wide));
+    assert(rts_ground_hit_with_height(0,0,0,40,5,45,1920,1080,960,400,2,2,true,narrow));
+    assert(rts_ground_hit_with_height(0,0,0,40,5,45,1920,1080,960,680,2,2,true,wide));
     assert(!near(narrow[1],wide[1]));
-    assert(rts_ground_hit_with_height(0,0,0,40,0,45,1920,1080,960,540,0,true,narrow));
+    float raised_eye[3];
+    rts_raised_pose(0,0,0,40,-30,2,2,raised_eye);
+    assert(near(raised_eye[1],22));
+    rts_raised_pose(0,0,0,40,0,2,0,raised_eye);
+    assert(near(raised_eye[1],2));
+    rts_raised_pose(0,0,0,40,5,2,2,raised_eye);
+    assert(near(raised_eye[1],2));
+    assert(rts_ground_hit_with_height(0,0,0,40,0,45,1920,1080,960,540,0,0,true,narrow));
     // Extend a turn halfway through, crossing the yaw wrap boundary.
     float incoming;
     float first=rts_turn_travel(45,0.75f,0,0.5f,&incoming);
