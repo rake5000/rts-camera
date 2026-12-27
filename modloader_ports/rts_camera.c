@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.81-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.82-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -63,7 +63,7 @@ static int reset_modifier=RESET_MOD_ALT;
 static uintptr_t owner,map_owner,editor_slot;
 static float saved_yaw,saved_pitch;
 static const float locked_pitch=-90.0f;
-static float stock_min_height,stock_max_height;
+static float stock_min_height;
 enum { FREE_ZOOM_MIN_DEFAULT=3, FREE_ZOOM_MAX_DEFAULT=180 };
 static int free_zoom_min=FREE_ZOOM_MIN_DEFAULT,free_zoom_max=FREE_ZOOM_MAX_DEFAULT;
 static bool (*imgui_zoom_slider)(const char *,int,void *,const void *,const void *,const char *,int);
@@ -100,13 +100,12 @@ static void normalize_free_zoom_limits(bool minimum_changed){
         else free_zoom_min=free_zoom_max;
     }
 }
-static float clamp_free_zoom(float distance){
+static float clamp_camera_zoom(float distance){
     return fminf((float)free_zoom_max,fmaxf((float)free_zoom_min,distance));
 }
-static void enforce_free_zoom(void){
-    if(locked_view)return;
-    target_zoom=clamp_free_zoom(target_zoom);
-    float bounded=clamp_free_zoom(zoom);
+static void enforce_zoom_limits(void){
+    target_zoom=clamp_camera_zoom(target_zoom);
+    float bounded=clamp_camera_zoom(zoom);
     if(bounded!=zoom){
         zoom=bounded;
         replay_zoom_velocity=0;
@@ -190,13 +189,14 @@ static bool activate(HWND window){
        !isfinite(native_fov)||native_fov<=1||native_fov>=170||
        !rts_adopt_pose(stock_pose.actual_position,view+8,stock_pose.angles[1],
                        &anchor_x,&anchor_z,&yaw,&zoom,&pitch))return false;
+    float stock_max_height;
     if(!read_at(camera+112,&stock_min_height,4)||!read_at(camera+bounds_offset+16,&stock_max_height,4)||
        !isfinite(stock_min_height)||!isfinite(stock_max_height)||stock_max_height<stock_min_height)return false;
     locked_view=false;
     applied_projection=false;
     reset_replay_velocity();
     camera_fov=native_fov;target_zoom=zoom;target_yaw=yaw;
-    enforce_free_zoom();
+    enforce_zoom_limits();
     tilt_offset=pitch-rts_pitch(zoom);initial_tilt_offset=tilt_offset;
     pan_velocity_x=pan_velocity_z=0;
     contact_pan=false;
@@ -208,14 +208,8 @@ static bool activate(HWND window){
     log_text(3,"Tactical Orbit Camera: active; zoom-linked tilt and ground-plane panning.");
     return true;
 }
-static float clamp_stock_zoom(float distance){
-    return fminf(stock_max_height,fmaxf(stock_min_height,distance));
-}
-static float clamp_camera_zoom(float distance){
-    return locked_view?clamp_stock_zoom(distance):clamp_free_zoom(distance);
-}
 static float camera_max_zoom(void){
-    return locked_view?stock_max_height:(float)free_zoom_max;
+    return (float)free_zoom_max;
 }
 static void toggle_view_angle(void){
     // Both views orbit the existing ground anchor. Native camera input never
@@ -227,12 +221,13 @@ static void toggle_view_angle(void){
         saved_pitch=pitch;
         heading=rts_wrap(initial_yaw+90.0f*roundf(rts_wrap(yaw-initial_yaw)/90.0f));
         desired_pitch=locked_pitch;
-        target_zoom=clamp_stock_zoom(zoom);
     }else{
         heading=saved_yaw;
         desired_pitch=saved_pitch;
-        target_zoom=clamp_free_zoom(zoom);
     }
+    // Stop pending wheel and replay motion at the current distance.
+    target_zoom=zoom;
+    replay_zoom_velocity=0;
     target_yaw=heading;
     tilt_offset=desired_pitch-rts_pitch(zoom);
     release_drag();
@@ -423,7 +418,7 @@ static bool camera_prepare(void *object){
     float elapsed=frequency.QuadPart?fminf(0.05f,fmaxf(0,(float)((double)(now.QuadPart-last_counter.QuadPart)/frequency.QuadPart))):0;
     last_counter=now;
     const bool replay=smooth_replay_active();
-    enforce_free_zoom();
+    enforce_zoom_limits();
     if(!replay)reset_replay_velocity();
     if(input_allowed(hooked_window)){
         bool pan_forward=camera_key_held(CAMERA_PAN_FORWARD);
@@ -455,7 +450,7 @@ static bool camera_prepare(void *object){
             anchor_z+=rts_pan_step_rate(&pan_velocity_z,target_z,elapsed,response);
         }else pan_velocity_x=pan_velocity_z=0;
         zoom=replay?rts_replay_ease(zoom,target_zoom,&replay_zoom_velocity,elapsed):rts_ease(zoom,target_zoom,elapsed);
-        enforce_free_zoom();
+        enforce_zoom_limits();
         float target_pitch=locked_view?locked_pitch:rts_clamp_pitch(rts_pitch(zoom)+tilt_offset);
         if(turn_duration>0&&returning_to_free){
             target_pitch=saved_pitch;
@@ -514,7 +509,7 @@ static bool camera_prepare(void *object){
         }
     }else {contact_pan=false;release_drag();turn_duration=0;pan_velocity_x=pan_velocity_z=0;reset_replay_velocity();target_yaw=yaw;target_zoom=zoom;}
     uintptr_t camera=client+camera_offset;
-    enforce_free_zoom();
+    enforce_zoom_limits();
     if(locked_view&&turn_duration==0)pitch=locked_pitch;
     // The anchor is always on Y=0; altitude comes only from zoom, never panning.
     put_pose(camera);return true;
@@ -696,9 +691,9 @@ static void replay_smoothing_changed(const DK2ML_Option *option,void *user){
 static void free_zoom_changed(const DK2ML_Option *option,void *user){
     (void)option;
     normalize_free_zoom_limits(user==&free_zoom_min);
-    if(active&&!locked_view){
+    if(active){
         cancel_contact_framing();
-        enforce_free_zoom();
+        enforce_zoom_limits();
         replay_zoom_velocity=0;
     }
     if(settings_path[0]){
@@ -722,14 +717,14 @@ static bool register_free_zoom(void){
     DK2ML_Option option={0};
     option.structSize=sizeof option;
     option.type=DK2ML_OPTION_INT;
-    option.label="Minimum free-camera zoom distance";
-    option.tooltip="Closest free-orbit distance. Extreme values may clip the scene.";
+    option.label="Minimum zoom distance";
+    option.tooltip="Closest distance in both free and top-down views. Extreme values may clip the scene.";
     option.value=&free_zoom_min;
     option.min=RTS_MIN_DISTANCE;option.max=RTS_MAX_DISTANCE;option.format="%d m";
     option.onChange=free_zoom_changed;option.user=&free_zoom_min;
     if(api->AddOption(&option)!=DK2ML_OK)return false;
-    option.label="Maximum free-camera zoom distance";
-    option.tooltip="Farthest free-orbit distance, including Pause on Contact. Extreme values may clip the scene.";
+    option.label="Maximum zoom distance";
+    option.tooltip="Farthest distance in both views, including Pause on Contact. Extreme values may clip the scene.";
     option.value=&free_zoom_max;option.user=&free_zoom_max;
     return api->AddOption(&option)==DK2ML_OK;
 }
@@ -737,11 +732,11 @@ static void reset_camera_settings(void);
 static void draw_camera_settings(void) {
     if(imgui_zoom_slider){
         const int low=(int)RTS_MIN_DISTANCE,high=(int)RTS_MAX_DISTANCE;
-        if(imgui_zoom_slider("Minimum free-camera zoom distance",(int)imgui_zoom_int_type,&free_zoom_min,&low,&high,"%d m",0))
+        if(imgui_zoom_slider("Minimum zoom distance",(int)imgui_zoom_int_type,&free_zoom_min,&low,&high,"%d m",0))
             free_zoom_changed(NULL,&free_zoom_min);
-        if(imgui_zoom_slider("Maximum free-camera zoom distance",(int)imgui_zoom_int_type,&free_zoom_max,&low,&high,"%d m",0))
+        if(imgui_zoom_slider("Maximum zoom distance",(int)imgui_zoom_int_type,&free_zoom_max,&low,&high,"%d m",0))
             free_zoom_changed(NULL,&free_zoom_max);
-    }else imgui_text("Free-camera zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
+    }else imgui_text("Zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
     const CameraButtonSize automatic_size={0,0};
@@ -1122,7 +1117,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.81-dev");
+    api->Log("Tactical Orbit Camera 1.0.82-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
