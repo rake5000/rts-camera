@@ -13,7 +13,7 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 - Preserve native forwarding exactly once for unconsumed events and consumption of matching key/middle releases. No independent permanent window subclass. Release capture on focus loss, cancel, relevant Alt release, disable/editor/mission transitions. Preserve menu/modal capture gating, foreground ownership, map ownership and native-free-camera exclusion.
 - Do not let native camera updates overwrite the authoritative pose; preserve locked-view render-entry correction, native matrix/projection refresh, viewport changes and mission transitions.
 
-- Replay: preserve 1.5 s default/free switch, 2.1 s Q/E turns (1.4 s with Shift), 55% keyboard pan target speed, 3.5 response, velocity continuity on reversal, and replay yaw/pitch/zoom easing. Reset replay velocities on activation, suspension, blocked input and exit from replay. Contact pan lasts 1.5 s in replay versus 0.45 s live.
+- Replay: preserve 1.5 s transition between top-down and free view, 2.1 s Q/E turns (1.4 s with Shift), 55% keyboard pan target speed, 3.5 response, velocity continuity on reversal, and replay yaw/pitch/zoom easing. Reset replay velocities on activation, suspension, blocked input and exit from replay. Contact pan lasts 1.5 s in replay versus 0.45 s live.
 - Preserve IsGameMenuOpen gating in modern builds, independent mouse-pan option registration, and the recovered 1.13/1.12 layout guards.
 
 ## CRD replay integration (DK2 1.16)

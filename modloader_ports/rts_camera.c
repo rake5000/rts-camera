@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.72-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Fluid Free Camera", "1.0.73-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -45,7 +45,7 @@ static struct CameraBinding {
     const char *label, *tooltip;
     int default_key, key, selected_key;
 } camera_bindings[CAMERA_HOTKEY_COUNT]={
-    [CAMERA_SWITCH_VIEW]={L"ToggleKey","Switch default / free camera","Default: Caps Lock.",VK_CAPITAL},
+    [CAMERA_SWITCH_VIEW]={L"ToggleKey","Toggle top-down view","Look straight down to place waypoints precisely. Snaps to the nearest 90-degree step from the starting heading. Press again to return to free view. Default: Caps Lock.",VK_CAPITAL},
     [CAMERA_TURN_LEFT]={L"TurnLeftKey","Turn left 45 degrees","Default: Q. Hold Shift to turn faster.",'Q'},
     [CAMERA_TURN_RIGHT]={L"TurnRightKey","Turn right 45 degrees","Default: E. Hold Shift to turn faster.",'E'},
     [CAMERA_RESET_ORIENTATION]={L"ResetOrientationKey","Reset orientation (Alt + key)","Default: Alt+Home. Hold Alt when using this shortcut.",VK_HOME},
@@ -1131,7 +1131,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
     }
     install_fog_coverage();
     shared_settings.draw=draw_camera_settings;
-    api->Log("Fluid Free Camera 1.0.72-dev");
+    api->Log("Fluid Free Camera 1.0.73-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

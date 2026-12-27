@@ -2,7 +2,7 @@
 
 A native Door Kickers 2 Modloader plugin with RTS-style camera controls and optional display adjustments for selection rings, trooper icons and waypoints. Configure it under Fluid Free Camera in Modloader. When QOL Tweaks is installed, compatible camera options are also available in the shared mission settings window.
 
-Open **Modloader → Fluid Free Camera → Camera hotkeys** to rebind the camera switch, 45-degree turns, orientation reset, and all four pan directions. The defaults are Caps Lock, Q/E, Alt+Home, and WASD. Bind the base keyboard key for each action. Hold Alt to reset orientation and Shift for faster turns or precision panning. Choose a keyboard key that is free in the camera bindings. To swap two keys, first move one action to a spare key.
+Open **Modloader → Fluid Free Camera → Camera hotkeys** to rebind **Toggle top-down view**, 45-degree turns, orientation reset, and all four pan directions. The defaults are Caps Lock, Q/E, Alt+Home, and WASD. Bind the base keyboard key for each action. Hold Alt to reset orientation and Shift for faster turns or precision panning. Choose a keyboard key that is free in the camera bindings. To swap two keys, first move one action to a spare key.
 
 Version 1.0.71-dev renames Tactical Orbit Camera to Fluid Free Camera.
 
