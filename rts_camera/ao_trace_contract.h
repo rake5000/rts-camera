@@ -14,12 +14,30 @@ static inline bool ao_path_is(const char *path,const char *name){
     while(*base&&*name&&tolower((unsigned char)*base)==tolower((unsigned char)*name)){base++;name++;}
     return !*base&&!*name;
 }
+// Both native fullscreen paths submit the same pass through different GL imports.
+enum {
+    AO_DEPTH_ELEMENTS_RETURN=0x1ca065u, AO_DEPTH_ARRAYS_RETURN=0x1ca073u,
+    AO_FILTER_ELEMENTS_RETURN=0x1cd0fdu, AO_FILTER_ARRAYS_RETURN=0x1cd10du,
+    AO_COMPOSITE_ELEMENTS_RETURN=0x1cce8du, AO_COMPOSITE_ARRAYS_RETURN=0x1cce9au
+};
+static inline bool ao_depth_caller(uintptr_t caller){
+    return caller==AO_DEPTH_ELEMENTS_RETURN||caller==AO_DEPTH_ARRAYS_RETURN;
+}
+static inline bool ao_filter_caller(uintptr_t caller){
+    return caller==AO_FILTER_ELEMENTS_RETURN||caller==AO_FILTER_ARRAYS_RETURN;
+}
+static inline bool ao_composite_caller(uintptr_t caller){
+    return caller==AO_COMPOSITE_ELEMENTS_RETURN||caller==AO_COMPOSITE_ARRAYS_RETURN;
+}
+static inline bool ao_draw_caller(uintptr_t caller){
+    return ao_depth_caller(caller)||ao_filter_caller(caller)||ao_composite_caller(caller);
+}
 // Scene color may be the default framebuffer (MSAA) or a native
 // offscreen framebuffer (FXAA/None). The caller, shader and exact AO
 // texture chain identify the consumer independently of its destination.
-static inline bool ao115_composite_matches(uintptr_t caller,const char *path,
+static inline bool ao_composite_matches(uintptr_t caller,const char *path,
     unsigned input,unsigned output){
-    return caller==0x1cce8du&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
+    return ao_composite_caller(caller)&&ao_path_is(path,"swizzle_red_to_alpha.frag")&&
         input!=0&&input==output;
 }
 // Effective stencil operation of the verified depth-disabled top face.

@@ -144,10 +144,12 @@ static void install_ao_rendering(void){
        !read_at(image+0x15fc58,actual,sizeof actual)||memcmp(actual,table_code,sizeof actual)){
         api->Log("TOC AO rendering corrections unavailable on 116: game/shader registry contract");return;
     }
-    void *elements=ao115_gl_target(0x18bc55,0x779738,"glDrawElements");
-    void *arrays=ao115_gl_target(0x18bc62,0x7796b0,"glDrawArrays");
-    if(!elements||!arrays||elements!=ao115_gl_target(0x173d41,0x779738,"glDrawElements")||
-       arrays!=ao115_gl_target(0x173d5f,0x7796b0,"glDrawArrays")){
+    void *elements=ao115_gl_target(AO_DEPTH_ELEMENTS_RETURN-6,0x779738,"glDrawElements");
+    void *arrays=ao115_gl_target(AO_DEPTH_ARRAYS_RETURN-6,0x7796b0,"glDrawArrays");
+    if(!elements||!arrays||elements!=ao115_gl_target(AO_FILTER_ELEMENTS_RETURN-6,0x779738,"glDrawElements")||
+       arrays!=ao115_gl_target(AO_FILTER_ARRAYS_RETURN-6,0x7796b0,"glDrawArrays")||
+       elements!=ao115_gl_target(AO_COMPOSITE_ELEMENTS_RETURN-6,0x779738,"glDrawElements")||
+       arrays!=ao115_gl_target(AO_COMPOSITE_ARRAYS_RETURN-6,0x7796b0,"glDrawArrays")){
         api->Log("TOC AO rendering corrections unavailable on 116: GL import contract");return;
     }
     ao_shader_manager_global=(uintptr_t)&ao_request_manager_116;

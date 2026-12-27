@@ -1,9 +1,8 @@
 #ifndef DK2_TOC_AO_EXPERIMENTS_H
 #define DK2_TOC_AO_EXPERIMENTS_H
 // Included after the production GL bindings and shader registry helpers.
-// 116 trace (1.0.40-dev): linearize and SSAO caller 0x1ca065,
-// bilateral blur/composite/height fog caller 0x1cd0fd. Shader names and
-// the actual texture chain distinguish draws sharing these callsites.
+// Linearization and SSAO share the native depth draw paths. Shader names
+// and the actual texture chain distinguish passes sharing a draw path.
 static _Thread_local struct {
     HGLRC context;
     GLuint texture;
@@ -13,7 +12,7 @@ static _Thread_local struct {
     HGLRC context;
     uintptr_t renderer;
     bool correct;
-    unsigned reported,seen;
+    unsigned reported,reported_missing,seen;
     GLuint depth,ao_result,quality_program;
     unsigned quality_pass;
 } ao_experiment;
@@ -37,7 +36,7 @@ static bool ao_experiment_begin(HGLRC context,uintptr_t renderer,bool correct){
         ao_check_framebuffer=(void*)wglGetProcAddress("glCheckFramebufferStatus");
         ao_precision_bind_buffer=(void*)wglGetProcAddress("glBindBuffer");
         ao_snapshot_programs();
-        ao_experiment.reported=0;
+        ao_experiment.reported=ao_experiment.reported_missing=0;
     }
     if(ao_precision.texture&&ao_precision.context!=context){
         api->Log("TOC AO precision context changed; old texture no longer tracked");
@@ -159,14 +158,14 @@ static void ao_experiment_draw(DK2ML_Regs *r){
         return;
     if(!r->stack||!wglGetCurrentContext())return;
     uintptr_t caller=fog_rva(r->stack[0]);
-    if(caller!=0x1ca065u&&caller!=0x1cd0fdu)return;
+    if(!ao_draw_caller(caller))return;
     GLint current=0,fb=0;glGetIntegerv(0x8b8d,&current);glGetIntegerv(0x8ca6,&fb);
     if(current<=0)return;
     GLuint program=(GLuint)current;
     int handle=ao_shader_handle(program);
     if(handle<0){ao_snapshot_programs();handle=ao_shader_handle(program);}
     const char *frag=handle>=0?ao_paths[handle].fragment:"";
-    if(caller==0x1ca065u&&fb>0){
+    if(ao_depth_caller(caller)&&fb>0){
         if(ao_path_is(frag,"linearize_depth.frag")&&
             fog_get_uniform_location(program,"zLinearConversion")>=0){
             GLuint output=ao_exp_output(fb);
@@ -186,7 +185,7 @@ static void ao_experiment_draw(DK2ML_Regs *r){
         }
     }
     if(ao_experiment.correct&&ao_experiment.ao_result&&
-        caller==0x1cd0fdu&&fb>0&&ao_path_is(frag,"ssao_blur.frag")&&
+        ao_filter_caller(caller)&&fb>0&&ao_path_is(frag,"ssao_blur.frag")&&
         ao_exp_input(program,"inTex0")==ao_experiment.ao_result&&
         ao_exp_input(program,"inTex1")==ao_experiment.depth){
         GLuint output=ao_exp_output(fb);
@@ -195,8 +194,8 @@ static void ao_experiment_draw(DK2ML_Regs *r){
             ao_experiment.quality_pass=AO_QUALITY_BLUR;ao_experiment.quality_program=program;
         }
     }
-    if(ao_experiment.correct&&
-        ao115_composite_matches(caller,frag,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
+    if(ao_experiment.correct&&ao_composite_caller(caller)&&
+        ao_composite_matches(caller,frag,ao_exp_input(program,"inTex0"),ao_experiment.ao_result)){
         ao_experiment.quality_pass=AO_QUALITY_COMPOSITE;ao_experiment.quality_program=program;
     }
 }
@@ -205,8 +204,10 @@ static void ao_experiment_end(void){
     unsigned expected=ao_experiment.correct?(AO_SEEN_DEPTH|AO_SEEN_PIXEL_BLUR|AO_SEEN_PIXEL_COMPOSITE|AO_SEEN_ANALYTIC_FOG):
         (ao_precision.texture?AO_SEEN_DEPTH:0);
     unsigned missing=expected&~ao_experiment.seen;
-    if(missing&&ao_exp_report(missing))
+    if(missing&~ao_experiment.reported_missing){
+        ao_experiment.reported_missing|=missing;
         api->Log("TOC AO rendering correction pass not observed: mask=0x%x (depth=1 pixel-blur=32 pixel-composite=64 analytic-fog=256)",missing);
+    }
     ao_experiment.active=false;
 }
 #endif

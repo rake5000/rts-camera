@@ -10,11 +10,20 @@ int main(void){
     assert(!ao_path_is("data/shaders/gossao_blur.frag","ssao_blur.frag"));
     // Framebuffer ID deliberately absent: the same texture chain works
     // for the default and offscreen scene destinations.
-    assert(ao115_composite_matches(0x1cce8du,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
-    assert(!ao115_composite_matches(0x1cce8du,"data/shaders/gossao_blur.frag",4026,4026));
-    assert(!ao115_composite_matches(0x1cce8du,"data/shaders/swizzle_red_to_alpha.frag",4027,4026));
-    assert(!ao115_composite_matches(0x1cce8du,"data/shaders/swizzle_red_to_alpha.frag",0,0));
-    assert(!ao115_composite_matches(0x1c20bcu,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
+    assert(ao_depth_caller(0x1ca065u)&&ao_depth_caller(0x1ca073u));
+    assert(!ao_depth_caller(0x1cd0fdu)&&!ao_filter_caller(0x1ca073u));
+    assert(ao_filter_caller(0x1cd0fdu)&&ao_filter_caller(0x1cd10du));
+    const uintptr_t composite_callers[]={0x1cce8du,0x1cce9au};
+    for(size_t i=0;i<sizeof composite_callers/sizeof composite_callers[0];i++){
+        uintptr_t caller=composite_callers[i];
+        assert(ao_draw_caller(caller)&&ao_composite_caller(caller));
+        assert(ao_composite_matches(caller,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
+        assert(!ao_composite_matches(caller,"data/shaders/gossao_blur.frag",4026,4026));
+        assert(!ao_composite_matches(caller,"data/shaders/swizzle_red_to_alpha.frag",4027,4026));
+        assert(!ao_composite_matches(caller,"data/shaders/swizzle_red_to_alpha.frag",0,0));
+    }
+    assert(!ao_draw_caller(0x1c9c29u));
+    assert(!ao_composite_matches(0x1cd0fdu,"data/shaders/swizzle_red_to_alpha.frag",4026,4026));
     assert(ao115_fog_top_state(0x207,0x40,0x40,0x1e01));
     assert(ao115_fog_top_state(0x207,0xf0,0x40,0x1e01)); // irrelevant reference bits
     assert(!ao115_fog_top_state(0x202,0x40,0x40,0x1e01));

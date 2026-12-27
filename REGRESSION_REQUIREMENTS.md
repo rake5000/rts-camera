@@ -1,5 +1,10 @@
 # Fluid Free Camera regression requirements
 
+## SSAO on the signed 1.16 build
+
+- Verify linear depth, SSAO blur and final compositing in a rendered mission at normal zoom and at the 3 m minimum. Repeat with each supported antialiasing mode. Offline initialization and caller-classification tests cannot verify pixel output.
+- Match both indexed and non-indexed native submissions. Reject a composite from any other caller, shader or texture chain. The earlier helper test accepted the composite address but did not check that production dispatch admitted it.
+
 Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, recovered working DK2 1.13). Older 1.12 evidence is historical only.
 
 ## Input and movement
