@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.97-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.98-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -94,6 +94,13 @@ static const float orbit_pivot_height=1.8f;
 static const float highest_look_angle=-23.0f;
 typedef struct {float x,y;} CameraButtonSize;
 static bool (*imgui_camera_button)(const char *,const CameraButtonSize *);
+static void (*imgui_same_line)(float,float);
+static void (*imgui_align_text)(void);
+static void (*imgui_separator)(void);
+static float (*imgui_calc_item_width)(void);
+static bool (*imgui_combo)(const char *,int *,const char *const *,int,int);
+typedef struct {float r,g,b,a;} CameraHeadingColor;
+static void (*imgui_colored)(const CameraHeadingColor *,const char *,...);
 static const char camera_reset_label[]="Reset Settings";
 static HWND hooked_window;
 static WNDPROC original_proc;
@@ -873,7 +880,8 @@ static void draw_camera_settings(void) {
         path_end_texture_changed(NULL, NULL);
     draw_camera_keys();
     const CameraButtonSize automatic_size={0,0};
-    if(imgui_camera_button&&imgui_camera_button(camera_reset_label,&automatic_size))
+    if(imgui_separator)imgui_separator();
+    if(imgui_camera_button&&imgui_camera_button("Reset this tab##toc_reset",&automatic_size))
         reset_camera_settings();
 }
 static int letter_batch_pre(DK2ML_Regs *regs, void *user) {
@@ -1063,6 +1071,9 @@ static void capture_camera_key(int key){
 }
 static void camera_key_name(int key,char *name,int size){
     if(!key){snprintf(name,size,"Unbound");return;}
+    if(key==VK_CAPITAL){snprintf(name,size,"Caps Lock");return;}
+    if(key==VK_HOME){snprintf(name,size,"Home");return;}
+    if(key==VK_NUMPAD7){snprintf(name,size,"NumPad 7");return;}
     UINT scan=MapVirtualKeyW((UINT)key,MAPVK_VK_TO_VSC_EX);
     LONG code=(LONG)((scan&255)<<16);
     if((scan>>8)==0xe0)code|=1<<24;
@@ -1071,11 +1082,37 @@ static void camera_key_name(int key,char *name,int size){
        !WideCharToMultiByte(CP_UTF8,0,wide,-1,name,size,NULL,NULL))
         snprintf(name,size,"Key %d",key);
 }
+static void camera_settings_heading(const char *label){
+    const CameraHeadingColor yellow={1.0f,230.0f/255.0f,0.0f,1.0f};
+    if(imgui_separator)imgui_separator();
+    if(imgui_colored)imgui_colored(&yellow,"%s",label);
+    else imgui_text("%s",label);
+}
+static void camera_row_label(const char *label,float gap){
+    imgui_same_line(0,gap);
+    if(imgui_align_text)imgui_align_text();
+    imgui_text("%s",label);
+}
+static bool draw_modifier(const char *label,const char *id,int *value,
+                          const char *const *choices,int count,float width){
+    char widget[160];
+    if(imgui_combo){
+        snprintf(widget,sizeof widget,"%s###%s",label,id);
+        return imgui_combo(widget,value,choices,count,-1);
+    }
+    snprintf(widget,sizeof widget,"%s###%s",choices[*value],id);
+    const CameraButtonSize size={width,0};
+    bool changed=imgui_camera_button(widget,&size);
+    if(changed)*value=(*value+1)%count;
+    camera_row_label(label,-1);
+    return changed;
+}
 static void draw_camera_keys(void){
-    const CameraButtonSize size={0,0};
+    if(!imgui_camera_button||!imgui_same_line){imgui_text("Edit camera hotkeys in Modloader.");return;}
+    float width=imgui_calc_item_width?imgui_calc_item_width():250.0f;
+    if(!(width>=100.0f&&width<=16384.0f))width=250.0f;
+    const CameraButtonSize key_size={width-66.0f,0},clear_size={60.0f,0};
     char label[240],name[128];
-    imgui_text("Camera hotkeys");
-    if(!imgui_camera_button){imgui_text("Edit camera hotkeys in Modloader.");return;}
     // A menu hook can consume key messages before the game WndProc.
     // In that case accept only fresh presses while this tab has focus.
     static bool held[256];
@@ -1096,37 +1133,50 @@ static void draw_camera_keys(void){
     }
     for(int i=0;i<CAMERA_HOTKEY_COUNT;i++){
         struct CameraBinding *binding=&camera_bindings[i];
+        if(i==CAMERA_SWITCH_VIEW)camera_settings_heading("View and rotation");
+        if(i==CAMERA_PAN_FORWARD)camera_settings_heading("Panning");
+        if(i==CAMERA_RESET_ORIENTATION)camera_settings_heading("Orientation reset");
         camera_key_name(binding->key,name,sizeof name);
-        snprintf(label,sizeof label,"%s   [%s]###toc_key%d",binding->label,
-            capture_action==i?"Press a key or Esc":name,i);
-        if(imgui_camera_button(label,&size)){
+        const char *caption=capture_action==i?"Press key...":name;
+        const char *space=caption[strlen(caption)-1]=='#'?" ":"";
+        snprintf(label,sizeof label,"%s%s###toc_key%d",caption,space,i);
+        if(imgui_camera_button(label,&key_size)){
             capture_action=capture_action==i?-1:i;
             conflict_action=-1;capture_tick=GetTickCount64();
             for(int key=VK_BACK;key<256;key++)held[key]=down(key);
             if(panning||rotating)release_drag();
             pan_velocity_x=pan_velocity_z=0;
         }
-        if(capture_action==i&&conflict_action>=0)
-            imgui_text("Already used by %s",camera_bindings[conflict_action].label);
+        imgui_same_line(0,6.0f);
+        snprintf(label,sizeof label,"Clear##toc_clear%d",i);
+        if(imgui_camera_button(label,&clear_size)){
+            capture_action=conflict_action=-1;
+            binding->selected_key=0;
+            camera_key_changed(NULL,binding);
+        }
+        camera_row_label(i==CAMERA_RESET_ORIENTATION?"Reset orientation":binding->label,-1);
     }
-    imgui_text("Click a modifier to cycle through choices.");
-    snprintf(label,sizeof label,"Reset orientation modifier   [%s]###toc_reset_mod",reset_modifier_choices[reset_modifier]);
-    if(imgui_camera_button(label,&size)){
+    if(capture_action>=0)imgui_text("Press a key. Esc cancels.");
+    if(capture_action>=0&&conflict_action>=0)
+        imgui_text("Already used by %s",camera_bindings[conflict_action].label);
+    if(draw_modifier("Reset orientation modifier","toc_reset_mod",&reset_modifier,reset_modifier_choices,8,width)){
         capture_action=-1;
-        reset_modifier=(reset_modifier+1)%8;
         reset_modifier_changed(NULL,NULL);
     }
+    camera_settings_heading("Hold modifiers");
     for(size_t i=0;i<sizeof holds/sizeof holds[0];i++){
         HoldModifier *hold=holds[i];
-        snprintf(label,sizeof label,"%s   [%s]###toc_hold%u",hold->label,hold_choices[hold->value],(unsigned)i);
-        if(imgui_camera_button(label,&size)){
+        char id[32];
+        snprintf(id,sizeof id,"toc_hold%u",(unsigned)i);
+        if(draw_modifier(hold->label,id,&hold->value,hold_choices,3,width)){
             capture_action=-1;
-            hold->value=(hold->value+1)%3;
             hold_changed(NULL,hold);
         }
     }
-    imgui_text("Middle drag pans. %s + middle drag orbits and tilts.",hold_choices[orbit.value]);
-    imgui_text("Mouse wheel zooms.");
+    camera_settings_heading("Mouse controls");
+    imgui_text("Middle drag  |  Pan");
+    imgui_text("%s + middle drag  |  Orbit and tilt",hold_choices[orbit.value]);
+    imgui_text("Mouse wheel  |  Zoom");
 }
 static bool register_camera_keys(void){
     DK2ML_Option option={0};
@@ -1362,6 +1412,12 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         loader->GetFieldOffset("GameGUI","m_pChatBox")!=(camera_113?0xf8:0xf0) ||
         (camera_113&&!loader->IsGameMenuOpen)) {loader->Log("Camera guard failed: shared native layout/symbol checks");return 1;}
     imgui_camera_button=(void *)loader->ResolveSymbol("ImGui::Button");
+    imgui_same_line=(void *)loader->ResolveSymbol("ImGui::SameLine");
+    imgui_align_text=(void *)loader->ResolveSymbol("ImGui::AlignTextToFramePadding");
+    imgui_separator=(void *)loader->ResolveSymbol("ImGui::Separator");
+    imgui_calc_item_width=(void *)loader->ResolveSymbol("ImGui::CalcItemWidth");
+    imgui_colored=(void *)loader->ResolveSymbol("ImGui::TextColored");
+    imgui_combo=(void *)loader->ResolveSymbol("?Combo@ImGui@@YA_NPEBDPEAHQEBQEBDHH@Z");
     if (
         configure(loader, draw_camera_settings) ||
         !register_camera_keys() ||
@@ -1379,7 +1435,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.97-dev");
+    api->Log("Tactical Orbit Camera 1.0.98-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
