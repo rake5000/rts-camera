@@ -1,15 +1,21 @@
-<!-- Tactical Orbit Camera attaches this item to HUD_Replay_Full in replays. -->
+<!-- TOC attaches this control to the full replay HUD. Match the replay settings tiles. -->
 <GUIItems>
     <Item name="#toc_replay_settings" origin="-876 0" hidden="true">
-        <Button name="#toc_replay_settings_button" sizeX="80" sizeY="80" tooltip="Tactical Orbit Camera">
-            <RenderObject2D texture="data/textures/gui/square.tga" sizeX="80" sizeY="80" color="211e1dcc"/>
+        <StaticImage>
+            <RenderObject2D texture="data/textures/gui/square.tga" sizeX="76" sizeY="76" color="0c0b0b80"/>
+        </StaticImage>
+        <Button name="#toc_replay_settings_button" sizeX="72" sizeY="72" tooltip="Tactical Orbit Camera settings">
+            <RenderObject2D texture="data/textures/gui/square.tga" sizeX="64" sizeY="64" color="40392b"/>
+            <ButtonText align="c" text="TOC" font="header_4" sizeX="56" fontAutoDownsize="true" textColor="f0e3cc"/>
             <OnHover>
-                <RenderObject2D texture="data/textures/gui/square.tga" sizeX="80" sizeY="80" color="40392bff"/>
+                <RenderObject2D texture="data/textures/gui/square.tga" sizeX="64" sizeY="64" color="f97b03"/>
+                <ButtonText align="c" text="TOC" font="header_4" sizeX="56" fontAutoDownsize="true" textColor="201f1b"/>
             </OnHover>
             <OnClick>
+                <RenderObject2D texture="data/textures/gui/square.tga" sizeX="64" sizeY="64" color="f97b03" scaleX="0.95" scaleY="0.95"/>
+                <ButtonText align="c" text="TOC" font="header_4" sizeX="56" fontAutoDownsize="true" textColor="201f1b"/>
                 <Action type="Callback" target="#toc_replay_settings"/>
             </OnClick>
-            <StaticText align="c" text="TOC" font="header_4" textColor="f0e3cc"/>
         </Button>
     </Item>
 </GUIItems>

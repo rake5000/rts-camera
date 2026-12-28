@@ -3,7 +3,7 @@
 
 #include "replay_settings_button.h"
 
-#define TOC_SETTINGS_TITLE "Tactical Orbit Camera"
+#define TOC_SETTINGS_TITLE "Tactical Orbit Camera settings"
 static ReplaySettingsButton settings_replay_button;
 static bool settings_open, settings_from_replay, settings_input_claimed;
 static int settings_window_flags;
@@ -125,7 +125,9 @@ static void register_settings_menu(void) {
     }
     const DK2ML_MenuButton button={
         .structSize=sizeof(DK2ML_MenuButton),.tooltip=TOC_SETTINGS_TITLE,
-        .label="TOC",.onClick=open_mission_settings
+        .icon="data/textures/gui/toc_settings_normal.tga",
+        .iconHover="data/textures/gui/toc_settings_hover.tga",
+        .onClick=open_mission_settings
     };
     if(!api->AddMenuButton||api->AddMenuButton(&button)!=DK2ML_OK)
         api->Log("TOC settings: mission button unavailable.");

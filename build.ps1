@@ -34,6 +34,13 @@ $package = Join-Path $output 'package'
 New-Item -ItemType Directory -Force -Path $package | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mod.xml') -Destination $package -Force
 
-$replayGui = Join-Path $package 'gui'
-New-Item -ItemType Directory -Force -Path $replayGui | Out-Null
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'package/gui/toc_replay_settings.xml') -Destination $replayGui -Force
+$settingsAssets = @(
+ 'gui/toc_replay_settings.xml',
+ 'textures/gui/toc_settings_normal.tga',
+ 'textures/gui/toc_settings_hover.tga'
+)
+foreach ($relative in $settingsAssets) {
+ $destination = Join-Path $package $relative
+ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+ Copy-Item -LiteralPath (Join-Path $PSScriptRoot "package/$relative") -Destination $destination -Force
+}
