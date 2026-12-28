@@ -129,27 +129,40 @@ typedef struct {float x,y,z,u,v; uint32_t color;} FogExteriorVertex;
 _Static_assert(sizeof(FogExteriorVertex)==24,"native exterior vertex stride");
 static bool fog_exterior_fit(FogExteriorVertex q[4],const float view[16],const float proj[16]){
     const float plane=-.01f;
-    bool behind=false;
+    if(proj[14]!=-1||proj[15]!=0)return false;
+    bool clipped=false;
     float scale=0;
     for(int i=0;i<4;i++){
         if(q[i].y!=plane||q[i].color!=0xffffffffu)return false;
         float w=-(view[8]*q[i].x+view[9]*plane+view[10]*q[i].z+view[11]);
-        if(!isfinite(w)||w<=0)behind=true;
+        float z=proj[11]-proj[10]*w;
+        if(!isfinite(w)||w<=0||z>=w)clipped=true;
         if(!scale&&isfinite(q[i].z)&&fabsf(q[i].z)>.001f&&isfinite(q[i].v))
             scale=q[i].v/q[i].z;
     }
-    if(!behind||!isfinite(scale)||scale<=0||proj[14]!=-1||proj[15]!=0)return false;
+    if(!clipped||!isfinite(scale)||scale<=0)return false;
     double m[4][4],inv[4][4];
-    FogCoverage fit;
-    if(!fog_clip_matrices(view,proj,m,inv)||!fog_fit_visible_slice(inv,plane,1,1,&fit))return false;
-    // Bottom right, bottom left, top left, top right. Preserve the native
-    // background texture aspect and the shader's independent grid layer.
+    if(!fog_clip_matrices(view,proj,m,inv))return false;
+    // The grid shader uses the direction from the eye to each fragment.
+    // Keep every vertex on its own corner ray. Where the ground is out
+    // of reach, stop just inside the far clip, even above the horizon.
+    // A flat rectangle at ground height cannot cover those pixels.
+    FogExteriorVertex fitted[4];
     for(int i=0;i<4;i++){
-        q[i].x=(i==0||i==3)?fit.max_x:fit.min_x;
-        q[i].z=i<2?fit.max_z:fit.min_z;
-        q[i].u=q[i].x/15.f;
-        q[i].v=q[i].z*scale;
+        double x=(i==0||i==3)?1.001:-1.001,y=i<2?-1.001:1.001;
+        double a[3],b[3];
+        if(!fog_unproject(inv,x,y,-1,a)||!fog_unproject(inv,x,y,1,b))return false;
+        double dy=b[1]-a[1],t=.98;
+        if(dy < -1e-8&&a[1]>plane)t=fmin(t,(plane-a[1])/dy);
+        double point[3];
+        for(int k=0;k<3;k++){
+            point[k]=a[k]+t*(b[k]-a[k]);
+            if(!isfinite(point[k])||fabs(point[k])>20000)return false;
+        }
+        fitted[i]=(FogExteriorVertex){(float)point[0],(float)point[1],(float)point[2],
+            (float)(point[0]/15.0),(float)(point[2]*scale),q[i].color};
     }
+    memcpy(q,fitted,sizeof fitted);
     return true;
 }
 static void fog_exterior_pre(DK2ML_Regs *r){

@@ -104,9 +104,18 @@ int main(void){
   }
   assert(!fog_exterior_fit(exterior,v,p));
   assert(fog_exterior_fit(exterior,level,p));
-  assert(exterior[0].x>100&&exterior[1].x< -100&&exterior[2].z< -100);
-  assert(fabsf(exterior[0].u-exterior[0].x/15)<1e-5f&&fabsf(exterior[2].v-exterior[2].z/10)<1e-5f);
-  exterior[0].y=0;
+  // Every corner projects just outside its viewport corner, with
+  // positive depth inside the clip range, including the two sky rays.
+  for(int i=0;i<4;i++){
+   const FogExteriorVertex *q=&exterior[i];
+   float w=-q->z;
+   assert(w>1&&w<100);
+   assert(fabsf(q->x/w-((i==0||i==3)?1.001f:-1.001f))<1e-4f);
+   assert(fabsf(2*(q->y-10)/w-(i<2?-1.001f:1.001f))<1e-4f);
+   assert(fabsf(q->u-q->x/15)<1e-5f&&fabsf(q->v-q->z/10)<1e-5f);
+   assert(q->color==0xffffffffu);
+  }
+  assert(fabsf(exterior[0].y+.01f)<1e-5f&&exterior[2].y>10);
   assert(!fog_exterior_fit(exterior,level,p));
   memset(v,0,sizeof v);assert(!fog_fit_plane(v,p,0,2,2,&fit));
   unsigned char quad[96]={0};
