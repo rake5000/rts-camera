@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.94-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.95-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -662,28 +662,27 @@ static unsigned ring_texture_kind(uintptr_t object) {
     return matching_endpoint_texture(texture, neutral_path_end_texture()) ? 2 : 0;
 }
 
-static bool selected_path_end_texture(uintptr_t object) {
-    uint32_t texture = 0;
+static uint32_t path_end_hover_texture(void) {
     uint32_t neutral = neutral_path_end_texture();
-    if (!neutral || !read_at(object + 8, &texture, sizeof(texture)) || !texture) return false;
+    if (!neutral) return 0;
 
-    // The selected path uses the potential texture from the same waypoint
-    // resource whose path texture is the neutral endpoint.
+    // IGNORE has separate path and hover textures. Borrow the hover texture
+    // for the endpoint while leaving the actual hover draw alone.
     uintptr_t table_slot = image + native_rva(0x1003ad0,0x1065888,0x10658a8,0x1042b18,0x1117298);
     uintptr_t table = 0;
     int32_t count = 0;
     if (!read_at(table_slot, &table, sizeof(table)) || !table ||
         !read_at(table_slot + sizeof(table), &count, sizeof(count)) ||
-        count < 1 || count > 4096) return false;
+        count < 1 || count > 4096) return 0;
     for (int32_t i = 0; i < count; ++i) {
         uintptr_t entry = table + i * 0x10c;
         uint32_t type = 0, path_and_potential[2];
-        if (!read_at(entry, &type, sizeof(type))) return false;
+        if (!read_at(entry, &type, sizeof(type))) return 0;
         if (type != 0) continue; // IGNORE, the plain path waypoint
-        if (!read_at(entry + 0x38, path_and_potential, sizeof(path_and_potential))) return false;
-        if (path_and_potential[0] == neutral && path_and_potential[1] == texture) return true;
+        if (!read_at(entry + 0x38, path_and_potential, sizeof(path_and_potential))) return 0;
+        if (path_and_potential[0] == neutral) return path_and_potential[1];
     }
-    return false;
+    return 0;
 }
 
 static void replace_path_end_texture(uintptr_t object, uint32_t replacement) {
@@ -747,7 +746,7 @@ static void reset_camera_settings(void);
 static void draw_camera_settings(void) {
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
-    if (imgui_checkbox("Use trooper ring at path end", &path_end_ring_texture))
+    if (imgui_checkbox("Use hover texture at path end", &path_end_ring_texture))
         path_end_texture_changed(NULL, NULL);
     const CameraButtonSize automatic_size={0,0};
     if(imgui_camera_button&&imgui_camera_button(camera_reset_label,&automatic_size))
@@ -771,15 +770,23 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     unsigned char dirty = 0;
     uintptr_t object = (uintptr_t)DK2ML_Arg(regs, 0);
     bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_116?CAMERA_BUILD_116:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
-    if (active && (fixed_ring_size || path_end_ring_texture)) {
+    if (active && !action_glyph && (fixed_ring_size || path_end_ring_texture)) {
         unsigned ring_kind = ring_texture_kind(object);
-        if (action_glyph && (ring_kind == 2 || (!ring_kind && selected_path_end_texture(object))))
-            ring_kind = 3;
+        uint32_t hover_texture = 0;
+        // The separate terminal-node draw uses the actual end of the path.
+        // The earlier action glyph is also used under the cursor.
+        uintptr_t endpoint_caller = native_rva(0,0x17ab10,0x17ac40,0x16f7c2,0x18ab1c);
+        if (endpoint_caller && regs->stack && (uintptr_t)regs->stack[0] == image + endpoint_caller) {
+            uint32_t texture = 0;
+            hover_texture = path_end_hover_texture();
+            if (ring_kind == 2 || (hover_texture && read_at(object + 8, &texture, sizeof(texture)) &&
+                    texture == hover_texture))
+                ring_kind = 3;
+        }
         if (ring_kind && (fixed_ring_size || ring_kind >= 2)) {
-            uint32_t ids[3] = {0};
+            if (path_end_ring_texture && ring_kind == 2) hover_texture = path_end_hover_texture();
             regs->scratch[0] = object;
-            regs->scratch[1] = path_end_ring_texture && ring_kind >= 2 && read_selection_textures(ids)
-                ? ids[ring_kind == 3] : 0;
+            regs->scratch[1] = path_end_ring_texture && ring_kind >= 2 ? hover_texture : 0;
             regs->scratch[2] = ring_kind;
             unsigned char needs_update = 1;
             write_at(object + render_dirty_offset, &needs_update, 1);
@@ -881,8 +888,8 @@ static bool install_upright_icons(void) {
     DK2ML_Option path_end = {0};
     path_end.structSize = sizeof(path_end);
     path_end.type = DK2ML_OPTION_BOOL;
-    path_end.label = "Use trooper ring at path end";
-    path_end.tooltip = "Use the texture from under the trooper for the path-end marker.";
+    path_end.label = "Use hover texture at path end";
+    path_end.tooltip = "Use the native waypoint hover texture for the path-end marker.";
     path_end.value = &path_end_ring_texture;
     path_end.onChange = path_end_texture_changed;
     if (api->AddOption(&path_end) != DK2ML_OK) return false;
@@ -1080,6 +1087,7 @@ static bool verify_native_image(const DK2ML_API *loader){
         {0x132e7f,5,{0xe8,0x2c,0x83,0x12,0x00}},
         {0x185407,5,{0xe8,0x34,0xb2,0x04,0x00}},
         {0x18a85e,5,{0xe8,0xdd,0x5d,0x04,0x00}},
+        {0x18ab17,5,{0xe8,0x24,0x5b,0x04,0x00}},
     };
     const NativeSite *sites=camera_116?sites_116:camera_114b?sites_b:sites_a;
     unsigned count=camera_116?sizeof(sites_116)/sizeof(*sites):camera_114b?sizeof(sites_b)/sizeof(sites_b[0]):sizeof(sites_a)/sizeof(sites_a[0]);
@@ -1167,7 +1175,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.94-dev");
+    api->Log("Tactical Orbit Camera 1.0.95-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

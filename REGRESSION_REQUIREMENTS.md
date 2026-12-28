@@ -38,7 +38,7 @@ Authoritative baseline: 44f2c4ea6a943fbdc73cde8981b023ab69d1fed7 (1.0.16-dev, re
 
 - Keep icons upright for go-codes A-D, wait-for-clear and hold; distinguish non-directional action symbols from brackets and directional geometry. Preserve UVs, colors and native hit tests.
 - Place the native five-entry trooper status row at the feet. Preserve directional LOS and cover batches.
-- Fixed world-size selection ring defaults on and gives trooper rings and selected and unselected path ends a 1.0 m diameter. Use trooper ring at path end defaults on and works independently. Verify both toggles, settings reset, and that GUI quads and other action waypoint icons retain their appearance.
+- Fixed world-size selection ring defaults on and gives trooper rings and selected and unselected path ends a 1.0 m diameter. Use hover texture at path end defaults on and works independently. The cursor hover marker retains its native appearance. Verify both toggles, settings reset, and that GUI quads and other action waypoint icons retain their appearance.
 - Deployment slot scaling uses camera-right probe only at verified scale call site, retains native recursive resizing/hit areas.
 - Preserve saved camera bindings, zoom limits, replay smoothing, and fixed world-size ring preferences. Modloader controls plugin activation.
 

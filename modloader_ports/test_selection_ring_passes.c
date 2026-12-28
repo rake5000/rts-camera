@@ -237,18 +237,26 @@ int main(void){
   }
   path_end_ring_texture = true;
   letter_quad_pre(&path,NULL);
-  assert(path.scratch[2]==3 && path.scratch[1]==ids[1]);
-  letter_quad_post(&path,NULL);
-  float a[3], b[3];
-  memcpy(a,quad,sizeof(a)); memcpy(b,quad+24,sizeof(b));
-  assert(fabsf(fixed_ring_edge(a,b)-WORLD_SELECTION_DIAMETER)<.0001f);
-  caller++;
+  assert(!path.scratch[2] && path.scratch[0]==(uintptr_t)object);
+  uintptr_t terminal_caller = native_rva(0,0x17ab10,0x17ac40,0x16f7c2,0x18ab1c);
+  if (terminal_caller) {
+   caller = image + terminal_caller;
+   *(uint32_t*)(object+8) = 99;
+   letter_quad_pre(&path,NULL);
+   assert(path.scratch[2]==3 && path.scratch[1]==100);
+   letter_quad_post(&path,NULL);
+   float a[3], b[3];
+   memcpy(a,quad,sizeof(a)); memcpy(b,quad+24,sizeof(b));
+   assert(fabsf(fixed_ring_edge(a,b)-WORLD_SELECTION_DIAMETER)<.0001f);
+  }
+  caller = 0;
+  *(uint32_t*)(object+8) = 100;
   letter_quad_pre(&path,NULL);
   assert(!path.scratch[2]);
   *(uint32_t*)(object+8) = 99;
   fixed_ring_size = false;
   letter_quad_pre(&path,NULL);
-  assert(path.scratch[2]==2 && path.scratch[1]==ids[0]);
+  assert(path.scratch[2]==2 && path.scratch[1]==100);
   path_end_ring_texture = false;
   *(uint32_t*)(object+8)=ids[0];fixed_ring_size=false;DK2ML_Regs off={0};off.rcx=(uintptr_t)object;letter_quad_pre(&off,NULL);assert(!off.scratch[2]);
  }
