@@ -15,7 +15,8 @@ $tests=@(
  'modloader_ports/test_window_bridge.c',
  'modloader_ports/test_upright_icons.c',
  'modloader_ports/test_selection_ring_passes.c',
- 'modloader_ports/test_mouse_drag_filter.c'
+ 'modloader_ports/test_mouse_drag_filter.c',
+ 'modloader_ports/test_replay_settings_button.c'
 )
 foreach ($test in $tests) {
  $exe=Join-Path $output ([IO.Path]::GetFileNameWithoutExtension($test)+'.exe')
@@ -32,3 +33,7 @@ if ($Symtest) {
 $package = Join-Path $output 'package'
 New-Item -ItemType Directory -Force -Path $package | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mod.xml') -Destination $package -Force
+
+$replayGui = Join-Path $package 'gui'
+New-Item -ItemType Directory -Force -Path $replayGui | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'package/gui/toc_replay_settings.xml') -Destination $replayGui -Force

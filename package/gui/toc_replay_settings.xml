@@ -1,0 +1,15 @@
+<!-- Tactical Orbit Camera attaches this item to HUD_Replay_Full in replays. -->
+<GUIItems>
+    <Item name="#toc_replay_settings" origin="-876 0" hidden="true">
+        <Button name="#toc_replay_settings_button" sizeX="80" sizeY="80" tooltip="Tactical Orbit Camera">
+            <RenderObject2D texture="data/textures/gui/square.tga" sizeX="80" sizeY="80" color="211e1dcc"/>
+            <OnHover>
+                <RenderObject2D texture="data/textures/gui/square.tga" sizeX="80" sizeY="80" color="40392bff"/>
+            </OnHover>
+            <OnClick>
+                <Action type="Callback" target="#toc_replay_settings"/>
+            </OnClick>
+            <StaticText align="c" text="TOC" font="header_4" textColor="f0e3cc"/>
+        </Button>
+    </Item>
+</GUIItems>

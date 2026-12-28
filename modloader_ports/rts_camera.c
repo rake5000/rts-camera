@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.98-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.99-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -74,8 +74,9 @@ static HoldModifier *const holds[]={&fast_turn,&fine_pan,&orbit};
 static int capture_action=-1,conflict_action=-1;
 static ULONGLONG capture_tick;
 static int captured_key;
+static bool settings_capture_input;
 static bool capturing_key(void){
-    // Stop listening when the shared tab is no longer being drawn.
+    // Stop listening if the settings window is no longer being drawn.
     if(capture_action>=0&&GetTickCount64()-capture_tick>250)capture_action=-1;
     return capture_action>=0;
 }
@@ -160,7 +161,7 @@ static bool context(uintptr_t *client,uintptr_t *map){
 }
 #include "crd_compat.h"
 static bool input_allowed(HWND window){
-    if(capturing_key())return false;
+    if(settings_capture_input||capturing_key())return false;
     if(captured_key){
         if(GetAsyncKeyState(captured_key)&0x8000)return false;
         captured_key=0;
@@ -873,17 +874,17 @@ static void replay_smoothing_changed(const DK2ML_Option *option,void *user){
     if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"SmoothReplayCamera",smooth_replay_camera?L"1":L"0",settings_path);
 }
 static void reset_camera_settings(void);
+static void camera_settings_heading(const char *label);
 static void draw_camera_settings(void) {
+    camera_settings_heading("Display and replay");
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
     if (imgui_checkbox("Show ring and hover center at path end", &path_end_ring_texture))
         path_end_texture_changed(NULL, NULL);
     draw_camera_keys();
-    const CameraButtonSize automatic_size={0,0};
-    if(imgui_separator)imgui_separator();
-    if(imgui_camera_button&&imgui_camera_button("Reset this tab##toc_reset",&automatic_size))
-        reset_camera_settings();
 }
+
+#include "settings_menu.h"
 static int letter_batch_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     regs->scratch[0] = inside_letter_batch;
@@ -1419,7 +1420,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
     imgui_colored=(void *)loader->ResolveSymbol("ImGui::TextColored");
     imgui_combo=(void *)loader->ResolveSymbol("?Combo@ImGui@@YA_NPEBDPEAHQEBQEBDHH@Z");
     if (
-        configure(loader, draw_camera_settings) ||
+        configure(loader) ||
         !register_camera_keys() ||
         !register_replay_smoothing() ||
         !install_window_bridge() ||
@@ -1430,12 +1431,13 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !hook_named("GameClient::UpdateCamera", camera_rva, camera_pre, camera_post) ||
         !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40,0x184e00,0x1a2ba0), locked_render_pre, NULL) ||
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
+    register_settings_menu();
     if(camera_116&&api->Subscribe(DK2ML_EVENT_PLUGINS_LOADED,render_plugins_loaded,NULL)!=DK2ML_OK){
         api->Log("TOC CRD: discovery unavailable; standalone camera unchanged.");
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.98-dev");
+    api->Log("Tactical Orbit Camera 1.0.99-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
