@@ -63,8 +63,15 @@ static bool fog_write_positions(uintptr_t pos,const float positions[4][3]){
     for(int i=0;i<4;i++)if(!write_at(pos+24*i,positions[i],sizeof positions[i]))ok=false;
     return ok;
 }
+static void fog_exterior_pre(DK2ML_Regs *r);
 static int fog_coverage_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=0;
+    // Exterior runs outside RenderVolumetricHumanFOV. Its own quad has
+    // world-aligned UVs and a separate stencil test.
+    if(camera_116&&fog_coverage_ready&&r->stack&&fog_rva(r->stack[0])==0x162c3fu){
+        fog_exterior_pre(r);
+        return DK2ML_CALL_ORIGINAL;
+    }
     uintptr_t renderer=fog_coverage_renderer;
     // 114-B uses DrawBufferObject; 116 submits the stack quad directly to
     // the decorated DrawQuad reference overload. The caller identifies the

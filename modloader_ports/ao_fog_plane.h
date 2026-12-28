@@ -55,7 +55,7 @@ static bool ap_ready(void){
 // Keep the original production caller, shader and stencil checks independent.
 static _Thread_local struct {
     unsigned caller,quad,state,stencil,shader,camera,map,uniforms,geometry,applied;
-    unsigned draws,unknown,exterior,height,writes,clears,legacy;
+    unsigned draws,unknown,exterior,height,writes,clears,legacy,exact;
 } fog_probe;
 static void fog_probe_draw(DK2ML_Regs *r,bool arrays){
     if(!r->stack)return;
@@ -89,6 +89,9 @@ static void fog_probe_draw(DK2ML_Regs *r,bool arrays){
     if(legacy&&++fog_probe.legacy<=6)log=true;
     if(sets&&++fog_probe.writes<=12)log=true;
     if(writer&&!sets&&++fog_probe.clears<=6)log=true;
+    // Ordinary objects write a full mask and can exhaust the sample
+    // budget before the dedicated fog pass. Reserve its own samples.
+    if(writer&&mask==0x40&&++fog_probe.exact<=12)log=true;
     if(!log)return;
     GLint fb=0,depth_func=0,func=0;
     glGetIntegerv(0x8ca6,&fb);
@@ -117,6 +120,57 @@ static void fog_probe_finish(void){
         fog_probe.caller,fog_probe.quad,fog_probe.state,fog_probe.stencil,fog_probe.shader,
         fog_probe.camera,fog_probe.map,fog_probe.uniforms,fog_probe.geometry,fog_probe.applied);
     fog_diagnostics=false;
+}
+// 116 DrawQuad at 0x162c3a projects screen corners onto Y=0, then
+// sets Y=-0.01 and applies world-space texture scales. A ray pointing
+// above the horizon intersects behind the eye, inverting the quad.
+typedef struct {float x,y,z,u,v; uint32_t color;} FogExteriorVertex;
+_Static_assert(sizeof(FogExteriorVertex)==24,"native exterior vertex stride");
+static bool fog_exterior_fit(FogExteriorVertex q[4],const float view[16],const float proj[16]){
+    const float plane=-.01f;
+    bool behind=false;
+    float scale=0;
+    for(int i=0;i<4;i++){
+        if(q[i].y!=plane||q[i].color!=0xffffffffu)return false;
+        float w=-(view[8]*q[i].x+view[9]*plane+view[10]*q[i].z+view[11]);
+        if(!isfinite(w)||w<=0)behind=true;
+        if(!scale&&isfinite(q[i].z)&&fabsf(q[i].z)>.001f&&isfinite(q[i].v))
+            scale=q[i].v/q[i].z;
+    }
+    if(!behind||!isfinite(scale)||scale<=0||proj[14]!=-1||proj[15]!=0)return false;
+    double m[4][4],inv[4][4];
+    FogCoverage fit;
+    if(!fog_clip_matrices(view,proj,m,inv)||!fog_fit_visible_slice(inv,plane,1,1,&fit))return false;
+    // Bottom right, bottom left, top left, top right. Preserve the native
+    // background texture aspect and the shader's independent grid layer.
+    for(int i=0;i<4;i++){
+        q[i].x=(i==0||i==3)?fit.max_x:fit.min_x;
+        q[i].z=i<2?fit.max_z:fit.min_z;
+        q[i].u=q[i].x/15.f;
+        q[i].v=q[i].z*scale;
+    }
+    return true;
+}
+static void fog_exterior_pre(DK2ML_Regs *r){
+    if(!ao_experiment.active||!ao_experiment.correct||!r->rcx||
+       glIsEnabled(GL_DEPTH_TEST)||!glIsEnabled(GL_STENCIL_TEST))return;
+    GLint program=0,func=0,ref=0;
+    glGetIntegerv(0x8b8d,&program);
+    glGetIntegerv(GL_STENCIL_FUNC,&func);
+    glGetIntegerv(GL_STENCIL_REF,&ref);
+    if(program<=0||func!=GL_NOTEQUAL||ref!=0x10)return;
+    int h=ao_shader_handle((GLuint)program);
+    if(h<0){ao_snapshot_programs();h=ao_shader_handle((GLuint)program);}
+    if(h<0||!ao_path_is(ao_paths[h].fragment,"map_exterior.frag"))return;
+    static _Thread_local _Alignas(16) FogExteriorVertex copy[4];
+    float view[16],proj[16];
+    uintptr_t renderer=ao_experiment.renderer;
+    if(!read_at(r->rcx,copy,sizeof copy)||!read_at(renderer+0x558,view,sizeof view)||
+       !read_at(renderer+0x5dc,proj,sizeof proj))return;
+    bool fitted=fog_exterior_fit(copy,view,proj);
+    if(fitted)DK2ML_SetArg(r,0,(uintptr_t)copy);
+    if(fog_diagnostics)api->Log("TOC FOG exterior: fitted=%d xz=(%g,%g) (%g,%g) (%g,%g) (%g,%g)",
+        (int)fitted,copy[0].x,copy[0].z,copy[1].x,copy[1].z,copy[2].x,copy[2].z,copy[3].x,copy[3].z);
 }
 static bool ao_fog_plane_replace(DK2ML_Regs *r,bool arrays){
     if(!ao_experiment.correct||!r->stack||

@@ -6,7 +6,7 @@ Open **Modloader → Tactical Orbit Camera → Camera hotkeys** to rebind **Togg
 
 **Minimum zoom distance** and **Maximum zoom distance** apply to both free and top-down views. Set either limit from 3 to 300 m. The default range is 3 to 180 m. Switching views keeps your current zoom distance. Mouse-drag panning is smoothed, icons stay upright, and trooper status icons are placed at their feet. Fixed world-size selection rings are off by default. Modloader controls whether the plugin is active. **Reset Settings** restores all camera settings, including hotkeys, from either settings menu.
 
-Version 1.0.84-dev adds camera position, exterior grid and stencil draw details to **Capture fog diagnostics**. With the game paused, capture once with the grid visible and again after it disappears. Each capture logs one scene to `dk2ml.log` and switches itself off. Diagnostics default to off.
+Version 1.0.85-dev corrects the exterior grid surface when the upper screen corners point above the horizon. **Capture fog diagnostics** records the camera position, grid correction and fog stencil draws. With the game paused, capture once with the grid visible and again after it disappears. Each capture logs one scene to `dk2ml.log` and switches itself off. Diagnostics default to off.
 
 Version 1.0.70-dev restores CRD's tracking-group shortcuts and settings hotkeys during TOC control. TOC still handles orbit, tilt, zoom and pan inputs.
 
