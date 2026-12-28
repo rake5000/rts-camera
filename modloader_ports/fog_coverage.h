@@ -64,8 +64,10 @@ static bool fog_write_positions(uintptr_t pos,const float positions[4][3]){
     return ok;
 }
 static void fog_exterior_pre(DK2ML_Regs *r);
+static void toc_capture_quad(DK2ML_Regs *r,bool after);
 static int fog_coverage_pre(DK2ML_Regs *r,void *u){
     (void)u;r->scratch[0]=0;
+    if(capture_render_stages)toc_capture_quad(r,false);
     // Exterior runs outside RenderVolumetricHumanFOV. Its own quad has
     // world-aligned UVs and a separate stencil test.
     if(camera_116&&fog_coverage_ready&&r->stack&&fog_rva(r->stack[0])==0x162c3fu){
@@ -168,6 +170,7 @@ static int fog_coverage_pre(DK2ML_Regs *r,void *u){
 }
 static void fog_coverage_post(DK2ML_Regs *r,void *u){
     (void)u;
+    if(capture_render_stages)toc_capture_quad(r,true);
     if(!r->scratch[0]||r->scratch[0]!=fog_coverage_save.vertices)return;
     if(fog_coverage_save.projection_changed){
         GLint program=0;glGetIntegerv(0x8b8d,&program);

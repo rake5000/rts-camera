@@ -224,8 +224,8 @@ int main(void){
  reset_modifier=0;
  assert(reset_shortcut_matches(VK_HOME,false,false,false));
  free_zoom_min=27;free_zoom_max=300;
- assert(!fog_diagnostics&&register_fog_diagnostics());
- fog_diagnostics=true;
+ assert(!capture_render_stages&&!fog_diagnostics&&register_fog_diagnostics());
+ fog_diagnostics=true;capture_render_stages=true;
  smooth_replay_camera=false;fixed_ring_size=true;
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
   camera_bindings[i].key=VK_F1+i;
@@ -233,7 +233,7 @@ int main(void){
  }
  assert(register_camera_reset());
  reset_camera_options(NULL,NULL);
- assert(!fog_diagnostics);
+ assert(!fog_diagnostics&&!capture_render_stages);
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
  assert(free_zoom_min==0&&free_zoom_max==180&&smooth_replay_camera&&!fixed_ring_size);
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){

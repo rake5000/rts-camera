@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.85-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.86-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -81,7 +81,7 @@ static POINT last_pointer;
 static MouseDragFilter drag_filter;
 static bool smooth_replay_camera=true,drag_settling;
 // Session only. Capture the next complete scene after the player opts in.
-static bool fog_diagnostics;
+static bool fog_diagnostics,capture_render_stages;
 static float drag_settle_elapsed;
 static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
 static float pitch,tilt_offset,initial_yaw,initial_tilt_offset,camera_fov;
@@ -807,6 +807,7 @@ static void draw_camera_settings(void) {
         imgui_text("0 degrees is level with the ground.");
     }else imgui_text("Zoom: %d-%d m (adjust in Modloader).",free_zoom_min,free_zoom_max);
     imgui_checkbox("Capture fog diagnostics",&fog_diagnostics);
+    imgui_checkbox("Capture render stages (local BMPs)",&capture_render_stages);
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
     const CameraButtonSize automatic_size={0,0};
@@ -1012,7 +1013,7 @@ static void reset_camera_settings(void){
     orbit_pivot_height=PIVOT_HEIGHT_DEFAULT;
     highest_look_angle=HIGHEST_ANGLE_DEFAULT;
     view_limits_changed(NULL,NULL);
-    fog_diagnostics=false;
+    fog_diagnostics=false;capture_render_stages=false;
     smooth_replay_camera=true;
     replay_smoothing_changed(NULL,NULL);
     fixed_ring_size=false;
@@ -1029,6 +1030,10 @@ static bool register_fog_diagnostics(void){
     option.label="Capture fog diagnostics";
     option.tooltip="Log camera, grid and fog checks for the next TOC scene in dk2ml.log. Turns itself off after capture.";
     option.value=&fog_diagnostics;
+    if(api->AddOption(&option)!=DK2ML_OK)return false;
+    option.label="Capture render stages (local BMPs)";
+    option.tooltip="Save up to 8 local images from one game frame beside TOC settings.ini. Can pause rendering briefly. Includes fog diagnostics and switches off automatically.";
+    option.value=&capture_render_stages;
     return api->AddOption(&option)==DK2ML_OK;
 }
 static bool register_camera_reset(void){
@@ -1202,7 +1207,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.85-dev");
+    api->Log("Tactical Orbit Camera 1.0.86-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

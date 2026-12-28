@@ -67,6 +67,7 @@ static void fog_probe_draw(DK2ML_Regs *r,bool arrays){
     const char *frag=h<0?"unknown":ao_paths[h].fragment;
     bool grid=ao_path_is(frag,"map_exterior.frag");
     bool height=ao_path_is(frag,"height_fog.frag")||ao_path_is(frag,"height_fog_new.frag");
+    if(capture_render_stages)toc_capture_draw(frag,height,grid);
     bool stencil=glIsEnabled(GL_STENCIL_TEST)!=0;
     if(stencil){
         glGetIntegerv(GL_STENCIL_WRITEMASK,&mask);
