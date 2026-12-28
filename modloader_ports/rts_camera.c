@@ -712,6 +712,19 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
         unsigned char needs_update=1;write_at(object+render_dirty_offset,&needs_update,1);
         return DK2ML_CALL_ORIGINAL;
     }
+    // The 1.16 LOF warning glyph is the square draw after the blocker line.
+    if (active && camera_116 && regs->stack &&
+        (uintptr_t)regs->stack[0] == image + 0x184b44) {
+        const float radians = 0.017453292519943295f;
+        float heading = yaw * radians;
+        float inclination = pitch * radians;
+        float sin_heading = sinf(heading), cos_heading = cosf(heading);
+        float ground = -sinf(inclination);
+        // Texture X points screen right and texture Y points screen down.
+        float basis[6] = {cos_heading, 0, -sin_heading,
+                          sin_heading * ground, -cosf(inclination), cos_heading * ground};
+        write_at(object + 36, basis, sizeof(basis));
+    }
     prepare_trooper_status(regs,object);
     bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_116?CAMERA_BUILD_116:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
     if (active && (inside_letter_batch || action_glyph) &&
