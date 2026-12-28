@@ -51,11 +51,68 @@ static bool ap_ready(void){
     }
     return ao_plane.program&&ao_plane.vao;
 }
-// Only count the existing tests. No extra GL queries or changes to draw eligibility.
+// One requested scene only. Observe native draws before any replacement.
+// Keep the original production caller, shader and stencil checks independent.
 static _Thread_local struct {
     unsigned caller,quad,state,stencil,shader,camera,map,uniforms,geometry,applied;
+    unsigned draws,unknown,exterior,height,writes,clears,legacy;
 } fog_probe;
+static void fog_probe_draw(DK2ML_Regs *r,bool arrays){
+    if(!r->stack)return;
+    ++fog_probe.draws;
+    GLint program=0,mask=0,ref=0,pass=GL_KEEP,fail=GL_KEEP,zfail=GL_KEEP;
+    glGetIntegerv(0x8b8d,&program);
+    int h=program>0?ao_shader_handle((GLuint)program):-1;
+    if(h<0)++fog_probe.unknown;
+    const char *frag=h<0?"unknown":ao_paths[h].fragment;
+    bool grid=ao_path_is(frag,"map_exterior.frag");
+    bool height=ao_path_is(frag,"height_fog.frag")||ao_path_is(frag,"height_fog_new.frag");
+    bool stencil=glIsEnabled(GL_STENCIL_TEST)!=0;
+    if(stencil){
+        glGetIntegerv(GL_STENCIL_WRITEMASK,&mask);
+        if(mask&0x40){
+            glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS,&pass);
+            glGetIntegerv(GL_STENCIL_PASS_DEPTH_FAIL,&zfail);
+            glGetIntegerv(GL_STENCIL_FAIL,&fail);
+        }
+    }
+    bool writer=pass!=GL_KEEP||fail!=GL_KEEP||zfail!=GL_KEEP;
+    uintptr_t caller=fog_rva(r->stack[0]);
+    unsigned count=(unsigned)DK2ML_Arg(r,arrays?2:1);
+    bool legacy=caller==0x1c9c29u&&!arrays&&count==6&&DK2ML_Arg(r,0)==GL_TRIANGLES;
+    if(!writer&&!grid&&!height&&!legacy)return;
+    glGetIntegerv(GL_STENCIL_REF,&ref);
+    bool sets=writer&&(ref&0x40)&&(pass==GL_REPLACE||zfail==GL_REPLACE||fail==GL_REPLACE);
+    bool log=false;
+    if(grid&&++fog_probe.exterior<=3)log=true;
+    if(height&&++fog_probe.height<=3)log=true;
+    if(legacy&&++fog_probe.legacy<=6)log=true;
+    if(sets&&++fog_probe.writes<=12)log=true;
+    if(writer&&!sets&&++fog_probe.clears<=6)log=true;
+    if(!log)return;
+    GLint fb=0,depth_func=0,func=0;
+    glGetIntegerv(0x8ca6,&fb);
+    glGetIntegerv(GL_DEPTH_FUNC,&depth_func);
+    glGetIntegerv(GL_STENCIL_FUNC,&func);
+    api->Log("TOC FOG draw %u: rva=%x arrays=%d mode=%x count=%u fb=%d program=%d frag=%s depth=%d/%x stencil=%d/%x mask=%x ref=%x fail/zfail/pass=%x/%x/%x",
+        fog_probe.draws,(unsigned)caller,(int)arrays,(unsigned)DK2ML_Arg(r,0),count,fb,program,frag,
+        (int)glIsEnabled(GL_DEPTH_TEST),depth_func,(int)stencil,func,mask,ref,fail,zfail,pass);
+    if(sets&&h>=0&&ao_path_is(ao_paths[h].vertex,"unified.vert")){
+        GLint loc=fog_get_uniform_location((GLuint)program,"inModelMatrix[0]");
+        if(loc>=0){
+            float model[16]={0};
+            fog_get_uniform_fv((GLuint)program,loc,model);
+            api->Log("TOC FOG writer model: diagonal=%g/%g/%g translation=%g/%g/%g",
+                model[0],model[5],model[10],model[3],model[7],model[11]);
+        }
+    }
+}
 static void fog_probe_finish(void){
+    float eye[3]={0};
+    if(read_at(ao_experiment.renderer+renderer_camera_off+12,eye,sizeof eye))
+        api->Log("TOC FOG pose: eye=%g/%g/%g pitch=%g",eye[0],eye[1],eye[2],pitch);
+    api->Log("TOC FOG scene: draws=%u unknown=%u exterior=%u height=%u bit40Replace=%u otherWriters=%u",
+        fog_probe.draws,fog_probe.unknown,fog_probe.exterior,fog_probe.height,fog_probe.writes,fog_probe.clears);
     api->Log("TOC FOG capture: caller=%u quad=%u depth/stencil=%u bit40=%u shader=%u camera=%u map=%u uniforms=%u geometry=%u applied=%u",
         fog_probe.caller,fog_probe.quad,fog_probe.state,fog_probe.stencil,fog_probe.shader,
         fog_probe.camera,fog_probe.map,fog_probe.uniforms,fog_probe.geometry,fog_probe.applied);

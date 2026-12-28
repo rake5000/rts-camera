@@ -102,6 +102,7 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
 }
 static int ao_draw_pre(DK2ML_Regs *r,void *u){
     if(!ao_experiment.active)return DK2ML_CALL_ORIGINAL;
+    if(fog_diagnostics&&ao_experiment.correct)fog_probe_draw(r,u!=NULL);
     ao_experiment_draw(r);
     if(ao_quality_replace()||ao_fog_plane_replace(r,u!=NULL))return DK2ML_SKIP_ORIGINAL;
     return DK2ML_CALL_ORIGINAL;

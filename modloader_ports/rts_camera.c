@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.83-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.84-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -1027,7 +1027,7 @@ static bool register_fog_diagnostics(void){
     option.structSize=sizeof option;
     option.type=DK2ML_OPTION_BOOL;
     option.label="Capture fog diagnostics";
-    option.tooltip="Log height fog checks for the next TOC scene in dk2ml.log. Turns itself off after capture.";
+    option.tooltip="Log camera, grid and fog checks for the next TOC scene in dk2ml.log. Turns itself off after capture.";
     option.value=&fog_diagnostics;
     return api->AddOption(&option)==DK2ML_OK;
 }
@@ -1202,7 +1202,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.83-dev");
+    api->Log("Tactical Orbit Camera 1.0.84-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
