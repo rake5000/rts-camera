@@ -283,7 +283,7 @@ int main(void){
  assert(!reset_shortcut_matches(VK_END,true,true,false));
  reset_modifier=0;
  assert(reset_shortcut_matches(VK_HOME,false,false,false));
- smooth_replay_camera=false;fixed_ring_size=true;
+ smooth_replay_camera=false;fixed_ring_size=false;path_end_ring_texture=false;
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
   camera_bindings[i].key=VK_F1+i;
   camera_bindings[i].selected_key=VK_F1+i;
@@ -292,7 +292,7 @@ int main(void){
  reset_camera_options(NULL,NULL);
  assert(highest_look_angle==-23.0f&&minimum_camera_height==0.0f&&orbit_pivot_height==1.8f);
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
- assert(smooth_replay_camera&&!fixed_ring_size);
+ assert(smooth_replay_camera&&fixed_ring_size&&path_end_ring_texture);
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
   assert(camera_bindings[i].key==camera_bindings[i].default_key);
   assert(camera_bindings[i].selected_key==camera_bindings[i].default_key);
