@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.96-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.97-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -47,12 +47,12 @@ static struct CameraBinding {
     int default_key, key, selected_key;
 } camera_bindings[CAMERA_HOTKEY_COUNT]={
     [CAMERA_SWITCH_VIEW]={L"ToggleKey","Toggle top-down view","Look straight down to place waypoints precisely. Snaps to the nearest 90-degree step from the starting heading. Press again to return to free view. Default: Caps Lock.",VK_CAPITAL,0,0},
-    [CAMERA_TURN_LEFT]={L"TurnLeftKey","Turn left 45 degrees","Default: Q. Hold Shift to turn faster.",'Q',0,0},
-    [CAMERA_TURN_RIGHT]={L"TurnRightKey","Turn right 45 degrees","Default: E. Hold Shift to turn faster.",'E',0,0},
-    [CAMERA_PAN_FORWARD]={L"PanForwardKey","Pan forward","Default: W. Hold Shift for precision panning.",'W',0,0},
-    [CAMERA_PAN_LEFT]={L"PanLeftKey","Pan left","Default: A. Hold Shift for precision panning.",'A',0,0},
-    [CAMERA_PAN_BACKWARD]={L"PanBackwardKey","Pan backward","Default: S. Hold Shift for precision panning.",'S',0,0},
-    [CAMERA_PAN_RIGHT]={L"PanRightKey","Pan right","Default: D. Hold Shift for precision panning.",'D',0,0},
+    [CAMERA_TURN_LEFT]={L"TurnLeftKey","Turn left 45 degrees","Default: Q. Use the faster turn modifier to accelerate.",'Q',0,0},
+    [CAMERA_TURN_RIGHT]={L"TurnRightKey","Turn right 45 degrees","Default: E. Use the faster turn modifier to accelerate.",'E',0,0},
+    [CAMERA_PAN_FORWARD]={L"PanForwardKey","Pan forward","Default: W. Use the precision pan modifier to slow down.",'W',0,0},
+    [CAMERA_PAN_LEFT]={L"PanLeftKey","Pan left","Default: A. Use the precision pan modifier to slow down.",'A',0,0},
+    [CAMERA_PAN_BACKWARD]={L"PanBackwardKey","Pan backward","Default: S. Use the precision pan modifier to slow down.",'S',0,0},
+    [CAMERA_PAN_RIGHT]={L"PanRightKey","Pan right","Default: D. Use the precision pan modifier to slow down.",'D',0,0},
     [CAMERA_RESET_ORIENTATION]={L"ResetOrientationKey","Reset orientation key","Default: Home. Choose the modifier separately.",VK_HOME,0,0},
 };
 enum { RESET_MOD_SHIFT=1, RESET_MOD_CTRL=2, RESET_MOD_ALT=4 };
@@ -60,6 +60,31 @@ static const char *const reset_modifier_choices[]={
     "None","Shift","Ctrl","Ctrl+Shift","Alt","Alt+Shift","Ctrl+Alt","Ctrl+Alt+Shift"
 };
 static int reset_modifier=RESET_MOD_ALT;
+static const char *const hold_choices[]={"Shift","Ctrl","Alt"};
+static const int hold_keys[]={VK_SHIFT,VK_CONTROL,VK_MENU};
+typedef struct {
+    const wchar_t *ini;
+    const char *label,*tooltip;
+    int value,initial;
+} HoldModifier;
+static HoldModifier fast_turn={L"FastTurnModifier","Faster turn modifier","Hold while turning. Default: Shift.",0,0};
+static HoldModifier fine_pan={L"PrecisionPanModifier","Precision pan modifier","Hold while panning with keys. Default: Shift.",0,0};
+static HoldModifier orbit={L"OrbitModifier","Orbit modifier","Hold while dragging the middle mouse button. Default: Alt.",2,2};
+static HoldModifier *const holds[]={&fast_turn,&fine_pan,&orbit};
+static int capture_action=-1,conflict_action=-1;
+static ULONGLONG capture_tick;
+static int captured_key;
+static bool capturing_key(void){
+    // Stop listening when the shared tab is no longer being drawn.
+    if(capture_action>=0&&GetTickCount64()-capture_tick>250)capture_action=-1;
+    return capture_action>=0;
+}
+static bool turn_allowed(bool shift,bool ctrl,bool alt){
+    return (!shift||fast_turn.value==0)&&(!ctrl||fast_turn.value==1)&&(!alt||fast_turn.value==2);
+}
+static bool pan_allowed(bool ctrl){return !ctrl||fine_pan.value==1;}
+static void capture_camera_key(int key);
+static void draw_camera_keys(void);
 static uintptr_t owner,map_owner,editor_slot;
 static float saved_yaw,saved_pitch;
 static const float locked_pitch=-90.0f;
@@ -128,6 +153,11 @@ static bool context(uintptr_t *client,uintptr_t *map){
 }
 #include "crd_compat.h"
 static bool input_allowed(HWND window){
+    if(capturing_key())return false;
+    if(captured_key){
+        if(GetAsyncKeyState(captured_key)&0x8000)return false;
+        captured_key=0;
+    }
     uintptr_t client,map,gui=0,manager=0,list=0,top=0,base=0;
     uintptr_t stack_offset=camera_113?0x70:0x68;
     int captures=0;DWORD pid=0;
@@ -305,14 +335,23 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
     bool key_up=message==WM_KEYUP||message==WM_SYSKEYUP;
     if(key_up&&wp<256&&swallowed[wp]){swallowed[wp]=false;return 0;}
     if(key_down&&wp<256&&swallowed[wp])return 0;
+    if(message==WM_KILLFOCUS||message==WM_CANCELMODE||message==WM_NCDESTROY){
+        capture_action=-1;captured_key=0;
+    }
+    if(key_down&&wp<256&&capturing_key()){
+        swallowed[wp]=true;
+        if(!(lp&((LPARAM)1<<30)))capture_camera_key((int)wp);
+        return 0;
+    }
     if(message==WM_MBUTTONUP&&swallowed_middle){
         bool settle=panning;swallowed_middle=false;release_drag();
         drag_settling=settle;drag_settle_elapsed=0;return 0;
     }
-    if(key_up&&(wp==VK_MENU||wp==VK_LMENU||wp==VK_RMENU)&&rotating)release_drag();
+    if(key_up&&rotating&&!(GetKeyState(hold_keys[orbit.value])&0x8000))release_drag();
     if(message==WM_KILLFOCUS||message==WM_CANCELMODE){release_drag();pan_velocity_x=pan_velocity_z=0;swallowed_middle=false;memset(swallowed,0,sizeof(swallowed));}
     bool alt=(GetKeyState(VK_MENU)&0x8000)!=0,control=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     if(input_allowed(window)){
+        bool orbit_held=(GetKeyState(hold_keys[orbit.value])&0x8000)!=0;
         bool shift=(GetKeyState(VK_SHIFT)&0x8000)!=0;
         if(key_down&&camera_key_matches(CAMERA_SWITCH_VIEW,wp)&&
            !(lp&((LPARAM)1<<30))&&!alt&&!control&&!shift&&
@@ -329,11 +368,11 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             target_zoom=rts_clamp_zoom(requested);
             return 0;
         }
-        if((message==WM_MBUTTONDOWN||message==WM_MBUTTONDBLCLK)&&!control&&activate(window)){
+        if((message==WM_MBUTTONDOWN||message==WM_MBUTTONDBLCLK)&&(!control||orbit.value==1)&&activate(window)){
             cancel_contact_framing();
             release_drag();
             pan_velocity_x=pan_velocity_z=0;
-            if(alt&&!locked_view){
+            if(orbit_held&&!locked_view){
                 rotating=true;swallowed_middle=true;
                 last_pointer.x=(short)LOWORD(lp);last_pointer.y=(short)HIWORD(lp);
                 SetCapture(window);return 0;
@@ -346,7 +385,7 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
         }
         if(message==WM_MOUSEMOVE&&(panning||rotating)){
             int x=(short)LOWORD(lp),y=(short)HIWORD(lp);
-            if(panning&&alt&&!locked_view){panning=false;rotating=true;drag_settling=false;}
+            if(panning&&orbit_held&&!locked_view){panning=false;rotating=true;drag_settling=false;}
             if(rotating){
                 turn_duration=0;
                 rts_drag_target(&target_yaw,&tilt_offset,zoom,(float)(x-last_pointer.x),(float)(y-last_pointer.y),highest_look_angle);
@@ -361,7 +400,7 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             swallowed[wp]=true;return 0;
         }
         bool turn_left=camera_key_matches(CAMERA_TURN_LEFT,wp);
-        if(!locked_view&&key_down&&(turn_left||camera_key_matches(CAMERA_TURN_RIGHT,wp))&&!alt&&!control&&
+        if(!locked_view&&key_down&&(turn_left||camera_key_matches(CAMERA_TURN_RIGHT,wp))&&turn_allowed(shift,control,alt)&&
             !(lp&((LPARAM)1<<30))&&activate(window)){
             cancel_contact_framing();
             drag_settling=false;
@@ -371,12 +410,12 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             bool replay=smooth_replay_active();
             float incoming_speed=turn_duration>0&&(replay||turn_speed*delta>0)?turn_speed:0;
             bool extend=turn_duration>0&&!resetting_tilt&&turn_delta*step>0;
-            float duration=rts_key_turn_duration(delta,incoming_speed,replay,shift,extend);
+            float duration=rts_key_turn_duration(delta,incoming_speed,replay,shift||control||alt,extend);
             target_yaw=rts_wrap(yaw+delta);
             start_turn(delta,duration,turn_duration>0&&resetting_tilt,incoming_speed);
             swallowed[wp]=true;return 0;
         }
-        if(key_down&&wp<256&&pan_key(wp)&&!control&&activate(window)){
+        if(key_down&&wp<256&&pan_key(wp)&&pan_allowed(control)&&activate(window)){
             swallowed[wp]=true;return 0;
         }
     }else if(panning||rotating)release_drag();
@@ -413,10 +452,11 @@ static bool camera_prepare(void *object){
     enforce_zoom_limits();
     if(!replay)reset_replay_velocity();
     if(input_allowed(hooked_window)){
-        bool pan_forward=camera_key_held(CAMERA_PAN_FORWARD);
-        bool pan_left=camera_key_held(CAMERA_PAN_LEFT);
-        bool pan_backward=camera_key_held(CAMERA_PAN_BACKWARD);
-        bool pan_right=camera_key_held(CAMERA_PAN_RIGHT);
+        bool can_pan=pan_allowed(down(VK_CONTROL));
+        bool pan_forward=can_pan&&camera_key_held(CAMERA_PAN_FORWARD);
+        bool pan_left=can_pan&&camera_key_held(CAMERA_PAN_LEFT);
+        bool pan_backward=can_pan&&camera_key_held(CAMERA_PAN_BACKWARD);
+        bool pan_right=can_pan&&camera_key_held(CAMERA_PAN_RIGHT);
         bool keyboard_pan=pan_forward||pan_left||pan_backward||pan_right;
         if(keyboard_pan)drag_settling=false;
         bool manual_pan=panning||drag_settling||keyboard_pan;
@@ -428,11 +468,11 @@ static bool camera_prepare(void *object){
             anchor_z=replay?rts_replay_ease(anchor_z,track_z,&tracking_velocity_z,elapsed):
                 rts_ease(anchor_z,track_z,elapsed);
         }else tracking_velocity_x=tracking_velocity_z=0;
-        if(rotating&&!down(VK_MENU))release_drag();
-        if(!panning&&!down(VK_CONTROL)){
+        if(rotating&&!down(hold_keys[orbit.value]))release_drag();
+        if(!panning&&can_pan){
             float forward=(float)(pan_forward-pan_backward);
             float right=(float)(pan_right-pan_left);
-            if(forward!=0||right!=0)precision_pan=down(VK_SHIFT);
+            if(forward!=0||right!=0)precision_pan=down(hold_keys[fine_pan.value]);
             float speed=1.25f*fmaxf(8,fminf(80,zoom*0.5f));
             float target_x=0,target_z=0;
             rts_pan(&target_x,&target_z,yaw,forward,right,speed*(precision_pan?0.4f:1.0f));
@@ -831,6 +871,7 @@ static void draw_camera_settings(void) {
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
     if (imgui_checkbox("Show ring and hover center at path end", &path_end_ring_texture))
         path_end_texture_changed(NULL, NULL);
+    draw_camera_keys();
     const CameraButtonSize automatic_size={0,0};
     if(imgui_camera_button&&imgui_camera_button(camera_reset_label,&automatic_size))
         reset_camera_settings();
@@ -1002,6 +1043,91 @@ static void camera_key_changed(const DK2ML_Option *option,void *user){
     binding->key=key;
     save_camera_shortcut(binding->ini_key,key);
 }
+static void hold_changed(const DK2ML_Option *option,void *user){
+    (void)option;
+    HoldModifier *hold=user;
+    if((unsigned)hold->value>=3)hold->value=hold->initial;
+    save_camera_shortcut(hold->ini,hold->value);
+}
+static void capture_camera_key(int key){
+    if(key==VK_ESCAPE){capture_action=-1;conflict_action=-1;return;}
+    if(!key||!valid_camera_key(key)||capture_action<0)return;
+    struct CameraBinding *binding=&camera_bindings[capture_action];
+    captured_key=key;
+    binding->selected_key=key;
+    camera_key_changed(NULL,binding);
+    conflict_action=-1;
+    if(binding->key==key){capture_action=-1;return;}
+    for(int i=0;i<CAMERA_HOTKEY_COUNT;i++)
+        if(camera_bindings[i].key==key)conflict_action=i;
+}
+static void camera_key_name(int key,char *name,int size){
+    if(!key){snprintf(name,size,"Unbound");return;}
+    UINT scan=MapVirtualKeyW((UINT)key,MAPVK_VK_TO_VSC_EX);
+    LONG code=(LONG)((scan&255)<<16);
+    if((scan>>8)==0xe0)code|=1<<24;
+    wchar_t wide[64];
+    if(!scan||!GetKeyNameTextW(code,wide,64)||
+       !WideCharToMultiByte(CP_UTF8,0,wide,-1,name,size,NULL,NULL))
+        snprintf(name,size,"Key %d",key);
+}
+static void draw_camera_keys(void){
+    const CameraButtonSize size={0,0};
+    char label[240],name[128];
+    imgui_text("Camera hotkeys");
+    if(!imgui_camera_button){imgui_text("Edit camera hotkeys in Modloader.");return;}
+    // A menu hook can consume key messages before the game WndProc.
+    // In that case accept only fresh presses while this tab has focus.
+    static bool held[256];
+    if(capturing_key()){
+        if(!hooked_window||GetForegroundWindow()!=hooked_window)capture_action=-1;
+        else{
+            capture_tick=GetTickCount64();
+            for(int key=VK_BACK;key<256;key++){
+                bool pressed=down(key);
+                if(pressed&&!held[key]&&valid_camera_key(key)){
+                    held[key]=true;
+                    capture_camera_key(key);
+                    break;
+                }
+                held[key]=pressed;
+            }
+        }
+    }
+    for(int i=0;i<CAMERA_HOTKEY_COUNT;i++){
+        struct CameraBinding *binding=&camera_bindings[i];
+        camera_key_name(binding->key,name,sizeof name);
+        snprintf(label,sizeof label,"%s   [%s]###toc_key%d",binding->label,
+            capture_action==i?"Press a key or Esc":name,i);
+        if(imgui_camera_button(label,&size)){
+            capture_action=capture_action==i?-1:i;
+            conflict_action=-1;capture_tick=GetTickCount64();
+            for(int key=VK_BACK;key<256;key++)held[key]=down(key);
+            if(panning||rotating)release_drag();
+            pan_velocity_x=pan_velocity_z=0;
+        }
+        if(capture_action==i&&conflict_action>=0)
+            imgui_text("Already used by %s",camera_bindings[conflict_action].label);
+    }
+    imgui_text("Click a modifier to cycle through choices.");
+    snprintf(label,sizeof label,"Reset orientation modifier   [%s]###toc_reset_mod",reset_modifier_choices[reset_modifier]);
+    if(imgui_camera_button(label,&size)){
+        capture_action=-1;
+        reset_modifier=(reset_modifier+1)%8;
+        reset_modifier_changed(NULL,NULL);
+    }
+    for(size_t i=0;i<sizeof holds/sizeof holds[0];i++){
+        HoldModifier *hold=holds[i];
+        snprintf(label,sizeof label,"%s   [%s]###toc_hold%u",hold->label,hold_choices[hold->value],(unsigned)i);
+        if(imgui_camera_button(label,&size)){
+            capture_action=-1;
+            hold->value=(hold->value+1)%3;
+            hold_changed(NULL,hold);
+        }
+    }
+    imgui_text("Middle drag pans. %s + middle drag orbits and tilts.",hold_choices[orbit.value]);
+    imgui_text("Mouse wheel zooms.");
+}
 static bool register_camera_keys(void){
     DK2ML_Option option={0};
     option.structSize=sizeof option;
@@ -1036,9 +1162,28 @@ static bool register_camera_keys(void){
     modifier.choices=reset_modifier_choices;
     modifier.choiceCount=choice_count;
     modifier.onChange=reset_modifier_changed;
-    return api->AddOption(&modifier)==DK2ML_OK;
+    if(api->AddOption(&modifier)!=DK2ML_OK)return false;
+    modifier.choices=hold_choices;
+    modifier.choiceCount=3;
+    modifier.onChange=hold_changed;
+    for(size_t i=0;i<sizeof holds/sizeof holds[0];i++){
+        HoldModifier *hold=holds[i];
+        unsigned saved=settings_path[0]?GetPrivateProfileIntW(L"Camera",hold->ini,hold->initial,settings_path):(unsigned)hold->initial;
+        hold->value=saved<3?(int)saved:hold->initial;
+        modifier.label=hold->label;
+        modifier.tooltip=hold->tooltip;
+        modifier.value=&hold->value;
+        modifier.user=hold;
+        if(api->AddOption(&modifier)!=DK2ML_OK)return false;
+    }
+    return true;
 }
 static void reset_camera_settings(void){
+    capture_action=conflict_action=-1;
+    for(size_t i=0;i<sizeof holds/sizeof holds[0];i++){
+        holds[i]->value=holds[i]->initial;
+        hold_changed(NULL,holds[i]);
+    }
     for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
         struct CameraBinding *binding=&camera_bindings[i];
         binding->selected_key=binding->key=binding->default_key;
@@ -1234,7 +1379,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.96-dev");
+    api->Log("Tactical Orbit Camera 1.0.97-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

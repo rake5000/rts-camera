@@ -306,6 +306,28 @@ int main(void){
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
  assert(!reset_shortcut_matches(VK_HOME,false,false,false));
  assert(!reset_shortcut_matches(VK_HOME,true,false,true));
+ assert(turn_allowed(true,false,false)&&!turn_allowed(false,true,false));
+ assert(!pan_allowed(true)&&hold_keys[orbit.value]==VK_MENU);
+ fast_turn.value=1;fine_pan.value=1;orbit.value=0;
+ assert(turn_allowed(false,true,false)&&!turn_allowed(true,false,false));
+ assert(!turn_allowed(false,true,true)&&pan_allowed(true)&&hold_keys[orbit.value]==VK_SHIFT);
+ capture_action=CAMERA_TURN_LEFT;
+ capture_tick=GetTickCount64();
+ assert(!input_allowed(NULL));
+ capture_camera_key(VK_SHIFT);
+ assert(capture_action==CAMERA_TURN_LEFT);
+ capture_camera_key('E');
+ assert(conflict_action==CAMERA_TURN_RIGHT&&camera_key_matches(CAMERA_TURN_LEFT,'Q'));
+ capture_camera_key(VK_ESCAPE);
+ assert(capture_action==-1&&camera_key_matches(CAMERA_TURN_LEFT,'Q'));
+ capture_action=CAMERA_TURN_LEFT;
+ capture_camera_key('J');
+ assert(capture_action==-1&&camera_key_matches(CAMERA_TURN_LEFT,'J'));
+ assert(camera_bindings[CAMERA_TURN_LEFT].selected_key=='J');
+ captured_key=0;
+ capture_action=CAMERA_PAN_FORWARD;
+ capture_tick=GetTickCount64()-251;
+ assert(!capturing_key());
  reset_modifier=RESET_MOD_CTRL|RESET_MOD_SHIFT;
  assert(reset_shortcut_matches(VK_HOME,true,true,false));
  assert(!reset_shortcut_matches(VK_HOME,false,false,true));
@@ -319,6 +341,7 @@ int main(void){
  }
  assert(register_camera_reset());
  reset_camera_options(NULL,NULL);
+ assert(fast_turn.value==0&&fine_pan.value==0&&orbit.value==2);
  assert(highest_look_angle==-23.0f&&minimum_camera_height==0.0f&&orbit_pivot_height==1.8f);
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
  assert(smooth_replay_camera&&fixed_ring_size&&path_end_ring_texture);
