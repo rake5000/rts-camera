@@ -217,8 +217,7 @@ int main(void){
    assert(fabsf(fixed_ring_edge(a,b)-WORLD_SELECTION_DIAMETER)<.0001f);
    for(int i=0;i<4;++i){float v[3];memcpy(v,quad+i*24,12);assert(v[1]==anchor[1]);for(int j=12;j<24;++j)assert(quad[i*24+j]==0xa7);}
   }
-  *(uint32_t*)(object+8)=99;assert(!ring_texture_kind((uintptr_t)object));
-  *(uint32_t*)(world+endpoint)=99;assert(ring_texture_kind((uintptr_t)object)==2);
+  *(uint32_t*)(world+endpoint) = 99;
   uint32_t waypoint[0x10c / sizeof(uint32_t)] = {0};
   waypoint[0x38 / sizeof(uint32_t)] = 99;
   waypoint[0x3c / sizeof(uint32_t)] = 100;
@@ -236,27 +235,49 @@ int main(void){
    memcpy(quad+i*24,v,sizeof(v));
   }
   path_end_ring_texture = true;
+  object[16] = 1;
   letter_quad_pre(&path,NULL);
   assert(!path.scratch[2] && path.scratch[0]==(uintptr_t)object);
-  uintptr_t terminal_caller = native_rva(0,0x17ab10,0x17ac40,0x16f7c2,0x18ab1c);
-  if (terminal_caller) {
-   caller = image + terminal_caller;
-   *(uint32_t*)(object+8) = 99;
-   letter_quad_pre(&path,NULL);
-   assert(path.scratch[2]==3 && path.scratch[1]==100);
-   letter_quad_post(&path,NULL);
-   float a[3], b[3];
-   memcpy(a,quad,sizeof(a)); memcpy(b,quad+24,sizeof(b));
-   assert(fabsf(fixed_ring_edge(a,b)-WORLD_SELECTION_DIAMETER)<.0001f);
+  // RenderPath supplies distinct normal and highlighted endpoint IDs.
+  uint32_t textures[4] = {23,24,99,101};
+  *(uint32_t*)(world+native_rva(0xfe6f20,0x10306d0,0x10306e0,0x100cf40,0x10e20a4)) = 102;
+  PathDraw draws[5] = {0};
+  PathBatch batch = {5, draws, 1, 0};
+  uint64_t stack[14] = {0};
+  stack[13] = (uintptr_t)&batch;
+  DK2ML_Regs render = {0};
+  render.stack = stack;
+  render.r9 = (uintptr_t)textures;
+  for (int selected = 0; selected <= 1; ++selected) {
+   for (int options = 0; options < 4; ++options) {
+    fixed_ring_size = (options & 1) != 0;
+    path_end_ring_texture = (options & 2) != 0;
+    batch.count = 1;
+    draws[0].texture = 99;
+    assert(path_batch_pre(&render,NULL)==DK2ML_CALL_ORIGINAL);
+    draws[1].texture = textures[2+selected];
+    memcpy(draws[1].quad,quad,96);
+    draws[2].texture = 100;
+    batch.count = 3;
+    path_batch_post(&render,NULL);
+    assert(draws[0].texture==99 && draws[2].texture==100);
+    assert(batch.count==(path_end_ring_texture ? 5 : 3));
+    assert(draws[1].texture==(path_end_ring_texture ? ids[selected] : textures[2+selected]));
+    if (path_end_ring_texture) assert(draws[3].texture==102 && draws[4].texture==100);
+    for (int layer=1; layer<batch.count; ++layer) {
+     if (layer==2) continue;
+     float a[3], b[3], c[3];
+     memcpy(a,draws[layer].quad,12);
+     memcpy(b,draws[layer].quad+24,12);
+     memcpy(c,draws[layer].quad+48,12);
+     float diameter = fixed_ring_size ? WORLD_SELECTION_DIAMETER : 4.0f;
+     if (layer>1) diameter *= 0.32f;
+     assert(fabsf(fixed_ring_edge(a,b)-diameter)<.0001f);
+     for (int axis=0;axis<3;++axis) assert(fabsf((a[axis]+c[axis])*.5f-anchor[axis])<.0001f);
+     assert(draws[layer].quad[23]==quad[23]);
+    }
+   }
   }
-  caller = 0;
-  *(uint32_t*)(object+8) = 100;
-  letter_quad_pre(&path,NULL);
-  assert(!path.scratch[2]);
-  *(uint32_t*)(object+8) = 99;
-  fixed_ring_size = false;
-  letter_quad_pre(&path,NULL);
-  assert(path.scratch[2]==2 && path.scratch[1]==100);
   path_end_ring_texture = false;
   *(uint32_t*)(object+8)=ids[0];fixed_ring_size=false;DK2ML_Regs off={0};off.rcx=(uintptr_t)object;letter_quad_pre(&off,NULL);assert(!off.scratch[2]);
  }
