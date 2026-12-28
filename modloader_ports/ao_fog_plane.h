@@ -136,12 +136,9 @@ static bool fog_exterior_fit(FogExteriorVertex q[4],const float view[16],const f
         if(q[i].y!=plane||q[i].color!=0xffffffffu)return false;
         float w=-(view[8]*q[i].x+view[9]*plane+view[10]*q[i].z+view[11]);
         float z=proj[11]-proj[10]*w;
-        // Also handle a near-clipped edge or a finite but truncated
-        // native quad. A valid corner must reach both viewport edges.
-        float x=proj[0]*(view[0]*q[i].x+view[1]*plane+view[2]*q[i].z+view[3]);
-        float y=proj[5]*(view[4]*q[i].x+view[5]*plane+view[6]*q[i].z+view[7]);
-        if(!isfinite(w)||w<=0||z>=w||z<=-w||
-           ((i==0||i==3)?x:-x)<.995f*w||(i<2?-y:y)<.995f*w)clipped=true;
+        // A valid native quad can start at any corner. Leave its
+        // ordering and screen margins alone until depth clipping occurs.
+        if(!isfinite(w)||w<=0||z>=w)clipped=true;
         if(!scale&&isfinite(q[i].z)&&fabsf(q[i].z)>.001f&&isfinite(q[i].v))
             scale=q[i].v/q[i].z;
     }
@@ -177,7 +174,16 @@ static void fog_exterior_pre(DK2ML_Regs *r){
     if(!read_at(r->rcx,copy,sizeof copy)||!read_at(renderer+0x558,view,sizeof view)||
        !read_at(renderer+0x5dc,proj,sizeof proj))return;
     bool fitted=fog_exterior_fit(copy,view,proj);
-    if(fitted)DK2ML_SetArg(r,0,(uintptr_t)copy);
+    if(fitted){
+        DK2ML_SetArg(r,0,(uintptr_t)copy);
+        // Reconstructed screen corners can reverse the native winding.
+        // This draw is only the stencilled background. Restore culling
+        // in the paired post callback before any subsequent scene draw.
+        if(glIsEnabled(GL_CULL_FACE)){
+            glDisable(GL_CULL_FACE);
+            r->scratch[2]=1;
+        }
+    }
     if(fog_diagnostics)api->Log("TOC FOG exterior: fitted=%d xz=(%g,%g) (%g,%g) (%g,%g) (%g,%g)",
         (int)fitted,copy[0].x,copy[0].z,copy[1].x,copy[1].z,copy[2].x,copy[2].z,copy[3].x,copy[3].z);
 }

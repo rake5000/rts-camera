@@ -110,10 +110,19 @@ int main(void){
    exterior[i]=(FogExteriorVertex){x,-.01f,z,x/15,z/10,0xffffffffu};
   }
   assert(!fog_exterior_fit(exterior,v,p));
-  // All vertices in front, but one side does not reach the viewport edge.
-  FogExteriorVertex short_grid[4];memcpy(short_grid,exterior,sizeof exterior);
-  short_grid[0].x=1;
-  assert(fog_exterior_fit(short_grid,v,p));
+  // Ordinary movement can change screen margins. Neither winding
+  // nor a sub-viewport corner should replace a depth-valid native quad.
+  for(int flip=0;flip<2;flip++){
+   FogExteriorVertex shifted[4],original[4];
+   for(int i=0;i<4;i++){
+    shifted[i]=exterior[i^flip];
+    shifted[i].x+=2;
+    shifted[i].u=shifted[i].x/15;
+   }
+   memcpy(original,shifted,sizeof original);
+   assert(!fog_exterior_fit(shifted,v,p));
+   assert(!memcmp(original,shifted,sizeof original));
+  }
   assert(fog_exterior_fit(exterior,level,p));
   // Every corner projects just outside its viewport corner, with
   // positive depth inside the clip range, including the two sky rays.
