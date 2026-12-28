@@ -219,6 +219,37 @@ int main(void){
   }
   *(uint32_t*)(object+8)=99;assert(!ring_texture_kind((uintptr_t)object));
   *(uint32_t*)(world+endpoint)=99;assert(ring_texture_kind((uintptr_t)object)==2);
+  uint32_t waypoint[0x10c / sizeof(uint32_t)] = {0};
+  waypoint[0x38 / sizeof(uint32_t)] = 99;
+  waypoint[0x3c / sizeof(uint32_t)] = 100;
+  uintptr_t resource_slot = native_rva(0x1003ad0,0x1065888,0x10658a8,0x1042b18,0x1117298);
+  *(uintptr_t*)(world+resource_slot) = (uintptr_t)waypoint;
+  *(int32_t*)(world+resource_slot+sizeof(uintptr_t)) = 1;
+  uintptr_t caller = image + native_rva(0x16fecf,0x17a8dd,0x17aa0d,0x16f64b,0x18a863);
+  DK2ML_Regs path = {0};
+  path.rcx = (uintptr_t)object;
+  path.stack = (void*)&caller;
+  *(uint32_t*)(object+8) = 100;
+  unsigned char *quad = object+92;
+  for (int i=0; i<4; ++i) {
+   float v[3] = {anchor[0]+((i==0||i==3)?-2:2), anchor[1], anchor[2]+(i<2?-2:2)};
+   memcpy(quad+i*24,v,sizeof(v));
+  }
+  path_end_ring_texture = true;
+  letter_quad_pre(&path,NULL);
+  assert(path.scratch[2]==3 && path.scratch[1]==ids[1]);
+  letter_quad_post(&path,NULL);
+  float a[3], b[3];
+  memcpy(a,quad,sizeof(a)); memcpy(b,quad+24,sizeof(b));
+  assert(fabsf(fixed_ring_edge(a,b)-WORLD_SELECTION_DIAMETER)<.0001f);
+  caller++;
+  letter_quad_pre(&path,NULL);
+  assert(!path.scratch[2]);
+  *(uint32_t*)(object+8) = 99;
+  fixed_ring_size = false;
+  letter_quad_pre(&path,NULL);
+  assert(path.scratch[2]==2 && path.scratch[1]==ids[0]);
+  path_end_ring_texture = false;
   *(uint32_t*)(object+8)=ids[0];fixed_ring_size=false;DK2ML_Regs off={0};off.rcx=(uintptr_t)object;letter_quad_pre(&off,NULL);assert(!off.scratch[2]);
  }
  camera_113=camera_114=camera_114b=camera_116=false;

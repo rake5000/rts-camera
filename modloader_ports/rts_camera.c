@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.93-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.94-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -623,23 +623,85 @@ static int render_origin_offset, render_quad_offset, render_dirty_offset;
 
 typedef struct { float foot[3]; bool valid; } StatusRenderContext;
 static _Thread_local StatusRenderContext status_render;
-static bool fixed_ring_size;
+static bool fixed_ring_size, path_end_ring_texture;
 static void ring_size_changed(const DK2ML_Option *option,void *user) {
     (void)option;(void)user;
     if(settings_path[0])WritePrivateProfileStringW(L"Camera",L"FixedSelectionRingSize",
         fixed_ring_size?L"1":L"0",settings_path);
 }
+static void path_end_texture_changed(const DK2ML_Option *option, void *user) {
+    (void)option;
+    (void)user;
+    if (settings_path[0])
+        WritePrivateProfileStringW(L"Camera", L"PathEndUsesSelectionRing",
+            path_end_ring_texture ? L"1" : L"0", settings_path);
+}
+
+static bool read_selection_textures(uint32_t ids[3]) {
+    uintptr_t renderer = 0;
+    return read_at(image + native_rva(0xff0e98,0x105d3e0,0x105d3f0,0x1039c50,0x110edd0),
+               &renderer, sizeof(renderer)) && renderer &&
+           read_at(renderer + native_rva(0x840,0x888,0x88c,0x88c,0x88c), ids, 3 * sizeof(*ids));
+}
+
+static uint32_t neutral_path_end_texture(void) {
+    uint32_t texture = 0;
+    read_at(image + native_rva(0x1378d48,0x1067418,0x1067438,0x1044a08,0x1118e18),
+        &texture, sizeof(texture));
+    return texture;
+}
+
 static unsigned ring_texture_kind(uintptr_t object) {
-    uintptr_t renderer=0;uint32_t texture=0,ids[3]={0},endpoint=0;
-    if(!read_at(object+8,&texture,sizeof(texture))||!texture)return 0;
-    if(read_at(image+(native_rva(0xff0e98,0x105d3e0,0x105d3f0,0x1039c50,0x110edd0)),&renderer,sizeof(renderer))&&
-        read_at(renderer+(native_rva(0x840,0x888,0x88c,0x88c,0x88c)),ids,sizeof(ids))&&fixed_ring_texture(texture,ids[0],ids[1],ids[2]))return 1;
+    uint32_t texture = 0, ids[3] = {0};
+    if (!read_at(object + 8, &texture, sizeof(texture)) || !texture) return 0;
+    if (read_selection_textures(ids) && fixed_ring_texture(texture, ids[0], ids[1], ids[2]))
+        return 1;
     // m_selectionTexture[0] is unselected; [1]/[2] selected/highlight.
     // BatchSelectionCircles picks [0] for the ordinary unselected-human pass.
     // MergeActionWaypointFile's defaults/path resource: ignore_path.dds.
-    if(read_at(image+(native_rva(0x1378d48,0x1067418,0x1067438,0x1044a08,0x1118e18)),&endpoint,sizeof(endpoint))&&
-        matching_endpoint_texture(texture,endpoint))return 2;
-    return 0;
+    return matching_endpoint_texture(texture, neutral_path_end_texture()) ? 2 : 0;
+}
+
+static bool selected_path_end_texture(uintptr_t object) {
+    uint32_t texture = 0;
+    uint32_t neutral = neutral_path_end_texture();
+    if (!neutral || !read_at(object + 8, &texture, sizeof(texture)) || !texture) return false;
+
+    // The selected path uses the potential texture from the same waypoint
+    // resource whose path texture is the neutral endpoint.
+    uintptr_t table_slot = image + native_rva(0x1003ad0,0x1065888,0x10658a8,0x1042b18,0x1117298);
+    uintptr_t table = 0;
+    int32_t count = 0;
+    if (!read_at(table_slot, &table, sizeof(table)) || !table ||
+        !read_at(table_slot + sizeof(table), &count, sizeof(count)) ||
+        count < 1 || count > 4096) return false;
+    for (int32_t i = 0; i < count; ++i) {
+        uintptr_t entry = table + i * 0x10c;
+        uint32_t type = 0, path_and_potential[2];
+        if (!read_at(entry, &type, sizeof(type))) return false;
+        if (type != 0) continue; // IGNORE, the plain path waypoint
+        if (!read_at(entry + 0x38, path_and_potential, sizeof(path_and_potential))) return false;
+        if (path_and_potential[0] == neutral && path_and_potential[1] == texture) return true;
+    }
+    return false;
+}
+
+static void replace_path_end_texture(uintptr_t object, uint32_t replacement) {
+    uint32_t original = 0;
+    if (!replacement || !read_at(object + 8, &original, sizeof(original)) ||
+        !original || original == replacement) return;
+
+    // UpdateRenderData's caller batches this texture ID after the hook.
+    // Transfer the temporary RenderObject2D's owned reference with the ID.
+    uintptr_t manager = image + native_rva(0x7cbb20,0x809c90,0x809ca0,0x7e5ef0,0x8b67b0);
+    uintptr_t vtable = 0, add_ref = 0, release = 0;
+    if (!read_at(manager, &vtable, sizeof(vtable)) || !vtable ||
+        !read_at(vtable + 0x50, &add_ref, sizeof(add_ref)) || !add_ref ||
+        !read_at(vtable + 0x30, &release, sizeof(release)) || !release) return;
+    typedef void (*TextureReference)(uintptr_t, uint32_t);
+    ((TextureReference)add_ref)(manager, replacement);
+    bool replaced = write_at(object + 8, &replacement, sizeof(replacement));
+    ((TextureReference)release)(manager, replaced ? original : replacement);
 }
 static int status_batch_pre(DK2ML_Regs *regs,void *user) {
     (void)user;
@@ -685,6 +747,8 @@ static void reset_camera_settings(void);
 static void draw_camera_settings(void) {
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
     if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
+    if (imgui_checkbox("Use trooper ring at path end", &path_end_ring_texture))
+        path_end_texture_changed(NULL, NULL);
     const CameraButtonSize automatic_size={0,0};
     if(imgui_camera_button&&imgui_camera_button(camera_reset_label,&automatic_size))
         reset_camera_settings();
@@ -706,11 +770,21 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     regs->scratch[2] = 0;
     unsigned char dirty = 0;
     uintptr_t object = (uintptr_t)DK2ML_Arg(regs, 0);
-    unsigned ring_kind=fixed_ring_size&&active?ring_texture_kind(object):0;
-    if(ring_kind) {
-        regs->scratch[0]=object;regs->scratch[2]=ring_kind;
-        unsigned char needs_update=1;write_at(object+render_dirty_offset,&needs_update,1);
-        return DK2ML_CALL_ORIGINAL;
+    bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_116?CAMERA_BUILD_116:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
+    if (active && (fixed_ring_size || path_end_ring_texture)) {
+        unsigned ring_kind = ring_texture_kind(object);
+        if (action_glyph && (ring_kind == 2 || (!ring_kind && selected_path_end_texture(object))))
+            ring_kind = 3;
+        if (ring_kind && (fixed_ring_size || ring_kind >= 2)) {
+            uint32_t ids[3] = {0};
+            regs->scratch[0] = object;
+            regs->scratch[1] = path_end_ring_texture && ring_kind >= 2 && read_selection_textures(ids)
+                ? ids[ring_kind == 3] : 0;
+            regs->scratch[2] = ring_kind;
+            unsigned char needs_update = 1;
+            write_at(object + render_dirty_offset, &needs_update, 1);
+            return DK2ML_CALL_ORIGINAL;
+        }
     }
     // The 1.16 LOF warning glyph is the square draw after the blocker line.
     if (active && camera_116 && regs->stack &&
@@ -726,7 +800,7 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
         write_at(object + 36, basis, sizeof(basis));
     }
     prepare_trooper_status(regs,object);
-    bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_116?CAMERA_BUILD_116:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
+
     if (active && (inside_letter_batch || action_glyph) &&
         read_at(object + render_dirty_offset, &dirty, sizeof(dirty)) && dirty) {
         regs->scratch[0] = object;
@@ -744,15 +818,24 @@ static void letter_quad_post(DK2ML_Regs *regs, void *user) {
     memcpy(&heading, &regs->scratch[1], sizeof(heading));
     if (!read_at(object + render_origin_offset, anchor, sizeof(anchor)) ||
         !read_at(object + render_quad_offset, quad, sizeof(quad))) return;
-    if(regs->scratch[2]) {
-        bool corrected=fixed_world_ring(quad,anchor,WORLD_SELECTION_DIAMETER);
-        if(corrected&&regs->scratch[2]==2&&active) {
-            for(unsigned i=0;i<4;++i) {
-                float position[3];memcpy(position,quad+i*24,sizeof(position));
-                upright_position(position,anchor,yaw);memcpy(quad+i*24,position,sizeof(position));
+    unsigned ring_kind = (unsigned)regs->scratch[2];
+    if (ring_kind) {
+        // Use the same ground-quad check for both options. With sizing off,
+        // retain the native vertices and the selected glyph's camera rotation.
+        if (!fixed_world_ring(quad, anchor, WORLD_SELECTION_DIAMETER)) return;
+        replace_path_end_texture(object, (uint32_t)regs->scratch[1]);
+        if (!fixed_ring_size &&
+            !read_at(object + render_quad_offset, quad, sizeof(quad))) return;
+        if (ring_kind == 3 || (ring_kind == 2 && fixed_ring_size)) {
+            for (unsigned i = 0; i < 4; ++i) {
+                float position[3];
+                memcpy(position, quad + i * 24, sizeof(position));
+                upright_position(position, anchor, yaw);
+                memcpy(quad + i * 24, position, sizeof(position));
             }
         }
-        if(corrected)write_at(object+render_quad_offset,quad,sizeof(quad));
+        if (fixed_ring_size || ring_kind == 3)
+            write_at(object + render_quad_offset, quad, sizeof(quad));
         return;
     }
     // Render2D::Quad holds four 24-byte vertices. Change positions only.
@@ -785,15 +868,24 @@ static bool install_upright_icons(void) {
     if (api->GetFieldOffset("GameRenderer","m_selectionTexture") != (int)native_rva(0x840,0x888,0x88c,0x88c,0x88c) ||
         render_origin_offset != 24 || render_quad_offset != 92 || render_dirty_offset != 16 ||
         api->GetTypeSize("Render2D::Quad") != 96) return false;
-    fixed_ring_size=GetPrivateProfileIntW(L"Camera",L"FixedSelectionRingSize",0,settings_path)!=0;
+    fixed_ring_size=GetPrivateProfileIntW(L"Camera",L"FixedSelectionRingSize",1,settings_path)!=0;
+    path_end_ring_texture=GetPrivateProfileIntW(L"Camera",L"PathEndUsesSelectionRing",1,settings_path)!=0;
     DK2ML_Option ring={0};
     ring.structSize=sizeof ring;
     ring.type=DK2ML_OPTION_BOOL;
     ring.label="Fixed world-size selection ring";
-    ring.tooltip="Keep selected, unselected and highlighted trooper rings and neutral path endpoints at the same fixed ground diameter.";
+    ring.tooltip="Keep selected, unselected and highlighted trooper rings and path endpoints at the same fixed ground diameter.";
     ring.value=&fixed_ring_size;
     ring.onChange=ring_size_changed;
     if(api->AddOption(&ring)!=DK2ML_OK)return false;
+    DK2ML_Option path_end = {0};
+    path_end.structSize = sizeof(path_end);
+    path_end.type = DK2ML_OPTION_BOOL;
+    path_end.label = "Use trooper ring at path end";
+    path_end.tooltip = "Use the texture from under the trooper for the path-end marker.";
+    path_end.value = &path_end_ring_texture;
+    path_end.onChange = path_end_texture_changed;
+    if (api->AddOption(&path_end) != DK2ML_OK) return false;
     // 116 checks the direct glyph call bytes in verify_native_image instead.
     if (!camera_116 && (uintptr_t)api->ResolveSymbol("RenderPaths_BatchActionWaypoints") !=
         image+native_rva(0x16d9e0,0x178510,0x178640,0x16d130,0x188370)) {
@@ -896,8 +988,10 @@ static void reset_camera_settings(void){
 
     smooth_replay_camera=true;
     replay_smoothing_changed(NULL,NULL);
-    fixed_ring_size=false;
+    fixed_ring_size=true;
     ring_size_changed(NULL,NULL);
+    path_end_ring_texture=true;
+    path_end_texture_changed(NULL,NULL);
 }
 static void reset_camera_options(const DK2ML_Option *option,void *user){
     (void)option;(void)user;
@@ -1073,7 +1167,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.93-dev");
+    api->Log("Tactical Orbit Camera 1.0.94-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
