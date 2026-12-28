@@ -83,7 +83,6 @@ static int ao_shader_handle(GLuint program){
 }
 #include "ao_experiments.h"
 #include "ao_quality.h"
-#include "render_stages.h"
 #include "ao_fog_plane.h"
 static int ao_game_pre(DK2ML_Regs *r,void *u){
     (void)u;
@@ -97,17 +96,11 @@ static int ao_game_pre(DK2ML_Regs *r,void *u){
     // Keep ownership-based restoration when the player returns to vanilla.
     if(ao_experiment_begin(context,renderer,mission!=0)){
         r->scratch[1]=1;
-        if(capture_render_stages&&mission){
-            fog_diagnostics=true;
-            toc_stages_begin();
-        }
-        if(fog_diagnostics&&mission)memset(&fog_probe,0,sizeof fog_probe);
     }
     return DK2ML_CALL_ORIGINAL;
 }
 static int ao_draw_pre(DK2ML_Regs *r,void *u){
     if(!ao_experiment.active)return DK2ML_CALL_ORIGINAL;
-    if(fog_diagnostics&&ao_experiment.correct)fog_probe_draw(r,u!=NULL);
     ao_experiment_draw(r);
     if(ao_quality_replace()||ao_fog_plane_replace(r,u!=NULL))return DK2ML_SKIP_ORIGINAL;
     return DK2ML_CALL_ORIGINAL;
@@ -115,8 +108,6 @@ static int ao_draw_pre(DK2ML_Regs *r,void *u){
 static void ao_game_post(DK2ML_Regs *r,void *u){
     (void)u;
     if(r->scratch[1]){
-        if(capture_render_stages&&ao_experiment.correct)toc_stages_end();
-        if(fog_diagnostics&&ao_experiment.correct)fog_probe_finish();
         ao_experiment_end();
     }
     if(r->scratch[0])render_director_renderer=render_director_camera=0;

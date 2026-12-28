@@ -85,8 +85,8 @@ int main(void){
     assert(near(rts_pitch(3),-75));assert(near(rts_pitch(9),-75));assert(near(rts_pitch(12),-75));assert(near(rts_pitch(15),-75));assert(near(rts_pitch(180),-85));
     assert(rts_pitch(60)<rts_pitch(30)&&rts_pitch(120)<rts_pitch(60));
     assert(near(rts_pitch(300),-85));
-    assert(rts_clamp_zoom(-1)==0&&rts_clamp_zoom(1)==1&&rts_clamp_zoom(999)==300);
-    assert(rts_wheel_zoom(1,10)==0&&rts_wheel_zoom(0,-1)>0);
+    assert(rts_clamp_zoom(-1)==3&&rts_clamp_zoom(1)==3&&rts_clamp_zoom(999)==300);
+    assert(rts_wheel_zoom(3,10)==3&&rts_wheel_zoom(3,-1)>3);
     assert(near(rts_wheel_zoom(30,1),25.5f));
     // Adaptive depth range: normal overhead AO retains native near; near is
     // reduced only below stock height; repair reversed native ranges.

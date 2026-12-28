@@ -252,25 +252,17 @@ int main(void){
  assert(!reset_shortcut_matches(VK_END,true,true,false));
  reset_modifier=0;
  assert(reset_shortcut_matches(VK_HOME,false,false,false));
- free_zoom_min=27;free_zoom_max=300;
- assert(!capture_render_stages&&!fog_diagnostics&&register_fog_diagnostics());
- fog_diagnostics=true;capture_render_stages=true;
+ free_zoom_max=300;
  smooth_replay_camera=false;fixed_ring_size=true;
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
   camera_bindings[i].key=VK_F1+i;
   camera_bindings[i].selected_key=VK_F1+i;
  }
- // Normalize previously saved unrestricted angles and retain steeper limits.
- assert(HIGHEST_ANGLE_LIMIT==-25);
- highest_look_angle=30;normalize_view_limits();assert(highest_look_angle==-25);
- highest_look_angle=5;normalize_view_limits();assert(highest_look_angle==-25);
- highest_look_angle=-45;normalize_view_limits();assert(highest_look_angle==-45);
  assert(register_camera_reset());
  reset_camera_options(NULL,NULL);
- assert(highest_look_angle==-25);
- assert(!fog_diagnostics&&!capture_render_stages);
+ assert(highest_look_angle==-23.0f&&minimum_camera_height==0.0f&&orbit_pivot_height==1.8f);
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
- assert(free_zoom_min==0&&free_zoom_max==180&&smooth_replay_camera&&!fixed_ring_size);
+ assert(free_zoom_max==180&&smooth_replay_camera&&!fixed_ring_size);
  for(int i=0;i<CAMERA_HOTKEY_COUNT;++i){
   assert(camera_bindings[i].key==camera_bindings[i].default_key);
   assert(camera_bindings[i].selected_key==camera_bindings[i].default_key);
@@ -403,21 +395,19 @@ int main(void){
  initial_yaw=0;pitch=-60;yaw=70;zoom=8;anchor_x=34;anchor_z=19;
  initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  stock_min_height=20;
- assert(free_zoom_min==0&&free_zoom_max==180);
- assert(clamp_camera_zoom(0)==0&&clamp_camera_zoom(300)==180&&camera_max_zoom()==180);
+ assert(free_zoom_max==180);
+ assert(clamp_camera_zoom(0)==3&&clamp_camera_zoom(300)==180&&camera_max_zoom()==180);
  assert(clamp_camera_zoom(60)==60);
- free_zoom_min=1;free_zoom_max=999;normalize_free_zoom_limits(true);
- assert(free_zoom_min==1&&free_zoom_max==300&&clamp_camera_zoom(0)==1&&camera_max_zoom()==300);
- free_zoom_min=100;free_zoom_max=90;normalize_free_zoom_limits(true);
- assert(free_zoom_min==100&&free_zoom_max==100);
- free_zoom_max=40;normalize_free_zoom_limits(false);
- assert(free_zoom_min==40&&free_zoom_max==40);
- free_zoom_min=45;free_zoom_max=90;
+ free_zoom_max=999;free_zoom_changed(NULL,NULL);
+ assert(free_zoom_max==300&&clamp_camera_zoom(0)==3);
+ free_zoom_max=0;free_zoom_changed(NULL,NULL);
+ assert(free_zoom_max==3&&clamp_camera_zoom(300)==3);
+ free_zoom_max=90;
  target_zoom=180;zoom=120;replay_zoom_velocity=10;enforce_zoom_limits();
  assert(zoom==90&&target_zoom==90&&replay_zoom_velocity==0);
- target_zoom=3;zoom=8;enforce_zoom_limits();assert(zoom==45&&target_zoom==45);
+ target_zoom=0;zoom=1;enforce_zoom_limits();assert(zoom==3&&target_zoom==3);
  // Switching views cancels pending zoom without changing the displayed distance.
- free_zoom_min=3;free_zoom_max=300;
+ free_zoom_max=300;
  zoom=3;target_zoom=42;replay_zoom_velocity=10;initial_tilt_offset=tilt_offset=pitch-rts_pitch(zoom);
  toggle_view_angle();
  assert(active&&locked_view&&anchor_x==34&&anchor_z==19);
@@ -432,10 +422,10 @@ int main(void){
  assert(target_yaw==90&&target_zoom==3&&saved_yaw==70&&saved_pitch==-60);
  assert(zoom==3&&replay_zoom_velocity==0);
  assert(clamp_camera_zoom(1)==3&&clamp_camera_zoom(320)==300&&camera_max_zoom()==300);
- contact_pan=contact_framing=true;free_zoom_min=12;free_zoom_changed(NULL,&free_zoom_min);
- assert(!contact_pan&&!contact_framing&&zoom==12&&target_zoom==12);
- free_zoom_max=240;free_zoom_changed(NULL,&free_zoom_max);
- assert(clamp_camera_zoom(3)==12&&clamp_camera_zoom(300)==240&&camera_max_zoom()==240);
+ contact_pan=contact_framing=true;free_zoom_max=12;free_zoom_changed(NULL,NULL);
+ assert(!contact_pan&&!contact_framing&&zoom==3&&target_zoom==3);
+ free_zoom_max=240;free_zoom_changed(NULL,NULL);
+ assert(clamp_camera_zoom(3)==3&&clamp_camera_zoom(300)==240&&camera_max_zoom()==240);
  assert(tilt_offset+rts_pitch(zoom)==-90.0f);
  // A cancelled transition still leaves the locked camera vertical.
  assert(camera_prepare(client)&&pitch==-90.0f);
@@ -449,7 +439,7 @@ int main(void){
  assert(active);
  assert(!owns_locked_camera((uintptr_t)client));
  // A live limit edit cancels adaptive framing and bounds the current pose.
- contact_pan=contact_framing=true;free_zoom_max=50;free_zoom_changed(NULL,&free_zoom_max);
+ contact_pan=contact_framing=true;free_zoom_max=50;free_zoom_changed(NULL,NULL);
  assert(!contact_pan&&!contact_framing&&zoom==50&&target_zoom==50&&camera_max_zoom()==50);
  free_zoom_max=90;
  // The 1.13 camera fields moved. Writing a pose must leave the nearby

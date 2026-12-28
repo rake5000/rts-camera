@@ -2,17 +2,14 @@
 #define DK2_RTS_MATH_H
 #include <math.h>
 #include <stdbool.h>
-#define RTS_MIN_DISTANCE 0.0f
+#define RTS_MIN_DISTANCE 3.0f
 #define RTS_TILT_NEAR_DISTANCE 15.0f
 #define RTS_TILT_FAR_DISTANCE 180.0f
 #define RTS_MAX_DISTANCE 300.0f
 #define RTS_FOV 45.0f
 static inline float rts_clamp_zoom(float d){return fminf(RTS_MAX_DISTANCE,fmaxf(RTS_MIN_DISTANCE,d));}
 static inline float rts_wheel_zoom(float distance,float steps){
-    // Shift the wheel scale near zero so it can reach zero and move away again.
-    float scale=distance<3.0f?(distance+1.0f)*0.75f:distance;
-    float requested=scale*powf(0.85f,steps);
-    return rts_clamp_zoom(requested<3.0f?requested/0.75f-1.0f:requested);
+    return rts_clamp_zoom(distance*powf(0.85f,steps));
 }
 // Adaptive projection policy inspired by Gabriel's MIT-licensed Free Camera
 // (gabrweu/doorkickers-freecamera, CameraLimits.cpp and Freecam.cpp).
