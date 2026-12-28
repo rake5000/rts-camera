@@ -44,7 +44,13 @@ static inline bool ao_composite_matches(uintptr_t caller,const char *path,
 static inline bool ao115_fog_top_state(unsigned func,unsigned ref,unsigned mask,unsigned dpass){
     return func==0x207u&&mask==0x40u&&(ref&mask)==0x40u&&dpass==0x1e01u;
 }
-// The native top-face exclusion draw is a depth-independent map rectangle.
+// DK2 submits a triangulated roof through the mesh draw helper.
+// Keep the side strip and arbitrary object passes out of the replacement.
+enum { AO_ROOF_ELEMENTS=0x1c9c29u, AO_ROOF_ARRAYS=0x1c9c4eu };
+static inline bool ao_roof_draw(uintptr_t caller,bool arrays,unsigned mode,unsigned count,unsigned type){
+    return caller==(arrays?AO_ROOF_ARRAYS:AO_ROOF_ELEMENTS)&&mode==4&&
+        count>=3&&count<=0x7fffffffu&&count%3==0&&(arrays||type==0x1403u);
+}
 // Camera view/projection are row-major in the native GLSL uniforms.
 typedef struct {
     float eye[3],right[3],up[3],forward[3],far_depth;
@@ -66,7 +72,7 @@ static inline bool ao_fog_rays(const float v[16],const float p[16],AoFogRays *ou
 static inline bool ao_fog_footprint(const float bounds[4],float x,float z){
     return x>=bounds[0]&&x<=bounds[1]&&z>=bounds[2]&&z<=bounds[3];
 }
-// CPU reference for the replacement fragment shader. No near-plane
+// Rectangular reference for regression tests. No near-plane
 // cutoff: a top-face hit between the eye and the near plane still counts.
 // If the eye is already inside the map column below the top, no top entry
 // is needed. Native side-face depth tests remain responsible for exits.
@@ -80,12 +86,41 @@ static inline bool ao_fog_ray_excluded(const AoFogRays *r,const float bounds[4],
     float depth=(top-r->eye[1])/ray[1];
     return depth<=r->far_depth&&ao_fog_footprint(bounds,r->eye[0]+depth*ray[0],r->eye[2]+depth*ray[2]);
 }
-static inline bool ao_fog_top_model(const float model[12],int w,int h){
-    if(w<=0||h<=0)return false;
+// Compose local roof positions with the native model/view/projection.
+// Rows are contiguous as in the game's vec4 * mat4 GLSL convention.
+// Above the roof, keep x,y,w but set clip z to zero. This removes near
+// clipping. The fragment shader still rejects hits past the original far.
+// At or below it, project a sub-millimetre footprint around the eye onto
+// the viewport. The native triangles themselves test containment, including
+// concave outlines and gaps, without assuming that every room is roofed.
+static inline bool ao_roof_clip(const float model[12],const float view[16],const float proj[16],
+    float bottom,float clip[16],float *min_inv_w){
+    AoFogRays rays;
+    if(!isfinite(bottom)||!ao_fog_rays(view,proj,&rays))return false;
     for(int i=0;i<12;i++)if(!isfinite(model[i]))return false;
-    for(int i=0;i<3;i++)for(int j=0;j<3;j++)
-        if(fabsf(model[4*i+j]-(i==j?1.f:0.f))>1e-5f)return false;
-    return fabsf(model[3]+w*.5f)<.001f&&fabsf(model[11]+h*.5f)<.001f;
+    if(fabsf(model[4])>1e-5f||fabsf(model[6])>1e-5f||
+       fabsf(model[0]*model[10]-model[2]*model[8])<1e-8f||model[7]<bottom)return false;
+    memset(clip,0,16*sizeof(float));
+    if(rays.eye[1]<=model[7]){
+        *min_inv_w=0;
+        if(rays.eye[1]<bottom){clip[15]=-1;return true;}
+        for(int j=0;j<4;j++){clip[j]=model[j];clip[4+j]=model[8+j];}
+        clip[3]-=rays.eye[0];clip[7]-=rays.eye[2];
+        clip[15]=.0001f;
+    }else{
+        *min_inv_w=1.f/rays.far_depth;
+        for(int i=0;i<4;i++)if(i!=2)for(int j=0;j<4;j++){
+            double sum=0;
+            for(int k=0;k<4;k++){
+                double v=j==3?view[4*k+3]:0;
+                for(int l=0;l<3;l++)v+=(double)view[4*k+l]*model[4*l+j];
+                sum+=(double)proj[4*i+k]*v;
+            }
+            clip[4*i+j]=(float)sum;
+        }
+    }
+    for(int i=0;i<16;i++)if(!isfinite(clip[i]))return false;
+    return isfinite(*min_inv_w);
 }
 // Same-size targets use one-to-one fragment/texel addressing. The
 // native bilateral offsets are in normalized texture coordinates.

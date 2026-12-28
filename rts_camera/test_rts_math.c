@@ -45,7 +45,29 @@ int main(void){
         const float proj[16]={2,0,0,0,0,2,0,0,0,0,-1.02f,-2.02f,0,0,-1,0};
         const float view[16]={1,0,0,0,0,0,-1,0,0,1,0,-3,0,0,0,1};
         AoFogRays rays;
-        assert(ao_fog_top_model(model,16,9)&&!ao_fog_top_model(model,20,9));
+        assert(ao_roof_draw(0x1c9c29,false,4,6,0x1403));
+        assert(ao_roof_draw(0x1c9c29,false,4,15,0x1403));
+        assert(ao_roof_draw(0x1c9c4e,true,4,27,0));
+        assert(!ao_roof_draw(0x1ca065,false,5,16,0x1403));
+        assert(!ao_roof_draw(0x1c9c29,false,4,5,0x1403));
+        assert(!ao_roof_draw(0x1c9c29,false,4,0,0x1403));
+        assert(!ao_roof_draw(0x1c9c29,false,4,6,0x1405));
+        float clip[16],inv_w;
+        assert(ao_roof_clip(model,view,proj,-.25f,clip,&inv_w));
+        // Centre at local (8,0,4.5) is 0.9 m in front of the camera.
+        assert(fabsf(clip[0]*8+clip[3])<1e-5f&&fabsf(clip[6]*4.5f+clip[7])<1e-5f);
+        assert(clip[11]==0&&fabsf(clip[15]-.9f)<1e-5f&&fabsf(inv_w-1.f/101)<1e-5f);
+        // Killing Time roof 68: translated and rotated 180 degrees.
+        const float roof[12]={-1,0,0,15.625f,0,1,0,2,0,0,-1,8.75f};
+        assert(ao_roof_clip(roof,view,proj,-.787f,clip,&inv_w));
+        assert(clip[0]==-2&&clip[6]==2&&clip[3]==31.25f&&clip[7]==-17.5f&&clip[15]==1);
+        const float level[16]={1,0,0,-4,0,1,0,-1.8f,0,0,1,-2,0,0,0,1};
+        assert(ao_roof_clip(roof,level,proj,-.787f,clip,&inv_w)&&inv_w==0);
+        assert(clip[0]==-1&&clip[6]==-1&&clip[3]==11.625f&&clip[7]==6.75f);
+        assert(clip[15]>0&&clip[15]<.001f);
+        assert(ao_roof_clip(roof,level,proj,1.9f,clip,&inv_w)&&clip[15]<0);
+        float bad[12]={0};
+        assert(!ao_roof_clip(bad,view,proj,-.787f,clip,&inv_w));
         assert(ao_fog_rays(view,proj,&rays)&&fabsf(rays.eye[1]-3)<1e-6f);
         assert(ao_fog_ray_excluded(&rays,bounds,2.1f,-.25f,0,0));
         // Intersection inside the native 1m near plane is still excluded.

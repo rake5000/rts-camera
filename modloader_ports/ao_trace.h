@@ -179,7 +179,7 @@ static void install_ao_rendering(void){
         api->Log("TOC AO rendering corrections unavailable on 116: hook registration created=%u enabled=%u",created,enabled_count);return;
     }
     ao_ready=true;
-    api->Log("TOC AO rendering corrections ready (116): pixel blur/composite, R32F depth and analytical height fog.");
+    api->Log("TOC AO rendering corrections ready (116): pixel blur/composite, R32F depth and roof mesh height fog.");
 }
 static void render_plugins_loaded(const DK2ML_Event *event,void *user){
     crd_plugins_loaded(event,user);
