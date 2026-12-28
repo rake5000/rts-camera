@@ -122,6 +122,11 @@ int main(void){
         assert(rts_adaptive_clip(e,-25,45,20,small,&n,&f)&&n==3);
         e[1]=3;n=3;f=110;
         assert(rts_adaptive_clip(e,-25,45,20,small,&n,&f)&&near(n,1.5f));
+        n=37;f=10;
+        assert(rts_adaptive_clip(e,0,20,20,small,&n,&f)&&near(n,1.5f)&&f>37);
+        e[1]=0;n=37;f=10;
+        assert(rts_adaptive_clip(e,30,20,20,small,&n,&f)&&near(n,.1f)&&f>37);
+        assert(!rts_adaptive_clip(e,31,20,20,small,&n,&f));
         n=0;f=110;assert(!rts_adaptive_clip(e,-25,45,20,large,&n,&f)&&n==0&&f==110);
     }
     // Shadow fit: intersect the entire map volume, stretch toward the sun,
@@ -185,8 +190,13 @@ int main(void){
         RtsShadowRect fit;
         assert(rts_shadow_rect(view,(RtsVec){0,0,0},20,1,(RtsShadowMap){100,100,-100,100},
             (RtsVec){0,-1,0},&fit));
-        assert(near(fit.min_x,-.99f)&&near(fit.max_x,101));
+        // +X is the back axis here. Visible points are on the -X side.
+        assert(near(fit.min_x,-101)&&near(fit.max_x,.99f));
         assert(fit.min_z<0&&fit.max_z>0&&fit.max_z<25);
+        float upward[16]={1,0,0,0,0,.8660254f,.5f,0,0,-.5f,.8660254f,0,0,0,0,1};
+        assert(rts_shadow_rect(upward,(RtsVec){0,0,0},20,1,(RtsShadowMap){100,100,-100,100},
+            (RtsVec){0,-1,0},&fit));
+        assert(fit.min_z < -99&&fit.max_z<2);
     }
     float eye[3];rts_pose(10,20,90,60,eye);
     assert(near(sqrtf((eye[0]-10)*(eye[0]-10)+eye[1]*eye[1]+(eye[2]-20)*(eye[2]-20)),60));

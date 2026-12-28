@@ -35,7 +35,9 @@ static inline bool rts_shadow_rect(const float view[16],RtsVec eye,float fov,flo
        map.half_width<=0||map.half_depth<=0||!isfinite(map.bottom)||!isfinite(map.top)||map.top<map.bottom)return false;
     RtsVec right={view[0],view[1],view[2]},up={view[4],view[5],view[6]},forward={view[8],view[9],view[10]};
     if(!rts_vec_valid(right)||!rts_vec_valid(up)||!rts_vec_valid(forward))return false;
-    if(forward.y>0)forward=rts_vec_mul(forward,-1);
+    // The view matrix stores camera back (+Z). Its Y sign reverses
+    // across the horizon, but the viewing direction is always -Z.
+    forward=rts_vec_mul(forward,-1);
     float ty=tanf(fov*0.008726646259971648f)*1.05f,tx=ty*aspect;
     if(!isfinite(tx)||!isfinite(ty))return false;
     RtsVec planes[]={rts_vec_sub(rts_vec_mul(forward,tx),right),rts_vec_add(rts_vec_mul(forward,tx),right),

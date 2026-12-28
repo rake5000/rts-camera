@@ -136,31 +136,26 @@ static bool fog_exterior_fit(FogExteriorVertex q[4],const float view[16],const f
         if(q[i].y!=plane||q[i].color!=0xffffffffu)return false;
         float w=-(view[8]*q[i].x+view[9]*plane+view[10]*q[i].z+view[11]);
         float z=proj[11]-proj[10]*w;
-        if(!isfinite(w)||w<=0||z>=w)clipped=true;
+        // Also handle a near-clipped edge or a finite but truncated
+        // native quad. A valid corner must reach both viewport edges.
+        float x=proj[0]*(view[0]*q[i].x+view[1]*plane+view[2]*q[i].z+view[3]);
+        float y=proj[5]*(view[4]*q[i].x+view[5]*plane+view[6]*q[i].z+view[7]);
+        if(!isfinite(w)||w<=0||z>=w||z<=-w||
+           ((i==0||i==3)?x:-x)<.995f*w||(i<2?-y:y)<.995f*w)clipped=true;
         if(!scale&&isfinite(q[i].z)&&fabsf(q[i].z)>.001f&&isfinite(q[i].v))
             scale=q[i].v/q[i].z;
     }
     if(!clipped||!isfinite(scale)||scale<=0)return false;
     double m[4][4],inv[4][4];
     if(!fog_clip_matrices(view,proj,m,inv))return false;
-    // The grid shader uses the direction from the eye to each fragment.
-    // Keep every vertex on its own corner ray. Where the ground is out
-    // of reach, stop just inside the far clip, even above the horizon.
-    // A flat rectangle at ground height cannot cover those pixels.
+    float corners[4][3];
+    if(!fog_viewport_quad(inv,plane,corners))return false;
     FogExteriorVertex fitted[4];
     for(int i=0;i<4;i++){
-        double x=(i==0||i==3)?1.001:-1.001,y=i<2?-1.001:1.001;
-        double a[3],b[3];
-        if(!fog_unproject(inv,x,y,-1,a)||!fog_unproject(inv,x,y,1,b))return false;
-        double dy=b[1]-a[1],t=.98;
-        if(dy < -1e-8&&a[1]>plane)t=fmin(t,(plane-a[1])/dy);
-        double point[3];
-        for(int k=0;k<3;k++){
-            point[k]=a[k]+t*(b[k]-a[k]);
-            if(!isfinite(point[k])||fabs(point[k])>20000)return false;
-        }
-        fitted[i]=(FogExteriorVertex){(float)point[0],(float)point[1],(float)point[2],
-            (float)(point[0]/15.0),(float)(point[2]*scale),q[i].color};
+        // Exterior uses the opposite winding to the final grain pass.
+        const float *point=corners[i^1];
+        fitted[i]=(FogExteriorVertex){point[0],point[1],point[2],
+            point[0]/15.f,point[2]*scale,q[i].color};
     }
     memcpy(q,fitted,sizeof fitted);
     return true;

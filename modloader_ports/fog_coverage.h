@@ -145,6 +145,7 @@ static int fog_coverage_pre(DK2ML_Regs *r,void *u){
     float positions[4][3];
     for(int i=0;i<4;i++){
         memcpy(fog_coverage_save.original[i],vertices+24*i,12);
+        if(fit.viewport){memcpy(positions[i],fit.corners[i],12);continue;}
         positions[i][0]=(i==0||i==3)?fit.min_x:fit.max_x;
         positions[i][1]=depth[0];positions[i][2]=i<2?fit.max_z:fit.min_z;
     }

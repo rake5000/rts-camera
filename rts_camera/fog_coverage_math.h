@@ -35,31 +35,29 @@ static inline bool fog_unproject(const double inv[4][4],double x,double y,double
     for(int i=0;i<3;i++){out[i]=r[i]/r[3];if(!isfinite(out[i]))return false;}
     return true;
 }
-typedef struct {float min_x,max_x,min_z,max_z;bool far_depth;} FogCoverage;
-// A viewport crossing the horizon has no finite four-ray footprint.
-// Bound the visible slice by intersecting the plane with the twelve
-// frustum edges. Keep the native margins and the native depth projection.
-static inline bool fog_fit_visible_slice(const double inv[4][4],float plane,
-    float half_x,float half_z,FogCoverage *out){
-    double corners[8][3];
-    for(int i=0;i<8;i++)
-        if(!fog_unproject(inv,(i&1)?1:-1,(i&2)?1:-1,(i&4)?1:-1,corners[i]))return false;
-    FogCoverage r={-half_x,half_x,-half_z,half_z,false};
-    bool hit=false;
-    for(int i=0;i<8;i++)for(int bit=1;bit<=4;bit*=2){
-        if(i&bit)continue;
-        const double *a=corners[i],*b=corners[i|bit];
-        if(a[1]==b[1])continue;
-        double t=(plane-a[1])/(b[1]-a[1]);
-        if(t<0||t>1)continue;
-        double x=a[0]+t*(b[0]-a[0]),z=a[2]+t*(b[2]-a[2]);
-        if(!isfinite(x)||!isfinite(z)||fabs(x)>20000||fabs(z)>20000)return false;
-        r.min_x=fminf(r.min_x,(float)x-1);r.max_x=fmaxf(r.max_x,(float)x+1);
-        r.min_z=fminf(r.min_z,(float)z-1);r.max_z=fmaxf(r.max_z,(float)z+1);
-        hit=true;
+typedef struct {
+    float min_x,max_x,min_z,max_z;
+    bool far_depth,viewport;
+    float corners[4][3];
+} FogCoverage;
+// Ground cannot cover sky-facing rays. Make a quad in viewport order
+// (bottom left first, counterclockwise). Retain ground coordinates for
+// reachable rays and cap the others inside the camera's far plane.
+// Projected XY stays on the corner ray regardless of the chosen depth.
+static inline bool fog_viewport_quad(const double inv[4][4],float plane,float corners[4][3]){
+    for(int i=0;i<4;i++){
+        double x=(i==0||i==3)?-1.001:1.001,y=i<2?-1.001:1.001;
+        double a[3],b[3];
+        if(!fog_unproject(inv,x,y,-1,a)||!fog_unproject(inv,x,y,1,b))return false;
+        double dy=b[1]-a[1],t=.98;
+        if(dy < -1e-8&&a[1]>plane)t=fmin(t,(plane-a[1])/dy);
+        for(int k=0;k<3;k++){
+            double point=a[k]+t*(b[k]-a[k]);
+            if(!isfinite(point)||fabs(point)>20000)return false;
+            corners[i][k]=(float)point;
+        }
     }
-    if(!hit)return false;
-    *out=r;return true;
+    return true;
 }
 /* Fit the same world-space plane to all four viewport rays. Keep original
    coverage (including map margins) and vertex ordering. A ray reaching past
@@ -70,22 +68,33 @@ static inline bool fog_fit_plane(const float v[16],const float p[16],float plane
     if(!isfinite(plane)||!isfinite(half_x)||!isfinite(half_z)||half_x<=0||half_z<=0)return false;
     double m[4][4],inv[4][4];
     if(!fog_clip_matrices(v,p,m,inv))return false;
-    FogCoverage r={-half_x,half_x,-half_z,half_z,false};
+    FogCoverage r={.min_x=-half_x,.max_x=half_x,.min_z=-half_z,.max_z=half_z};
     for(int i=0;i<4;i++){
         double x=(i&1)?1.0:-1.0,y=(i&2)?1.0:-1.0,a[3],b[3];
         if(!fog_unproject(inv,x,y,-1,a)||!fog_unproject(inv,x,y,0,b))return false;
         double dy=b[1]-a[1];
-        if(dy>=-1e-8)return fog_fit_visible_slice(inv,plane,half_x,half_z,out);
+        if(dy>=-1e-8)goto viewport;
         double t=(plane-a[1])/dy,wx=a[0]+t*(b[0]-a[0]),wz=a[2]+t*(b[2]-a[2]);
         if(!isfinite(wx)||!isfinite(wz))return false;
-        if(fabs(wx)>20000||fabs(wz)>20000)return fog_fit_visible_slice(inv,plane,half_x,half_z,out);
+        if(fabs(wx)>20000||fabs(wz)>20000)goto viewport;
         double w=wx*m[0][3]+plane*m[1][3]+wz*m[2][3]+m[3][3];
         double z=wx*m[0][2]+plane*m[1][2]+wz*m[2][2]+m[3][2];
-        if(!isfinite(w)||!isfinite(z)||w<=1e-6)return false;
+        if(!isfinite(w)||!isfinite(z))return false;
+        if(w<=1e-6)goto viewport;
         if(z/w>=.99999||z/w<=-.99999)r.far_depth=true;
         // A small fixed world margin covers rounding at viewport edges.
         r.min_x=fminf(r.min_x,(float)wx-1);r.max_x=fmaxf(r.max_x,(float)wx+1);
         r.min_z=fminf(r.min_z,(float)wz-1);r.max_z=fmaxf(r.max_z,(float)wz+1);
+    }
+    *out=r;return true;
+viewport:
+    if(!fog_viewport_quad(inv,plane,r.corners))return false;
+    // The tilted surface only supplies grain coordinates. Keep the
+    // multiplicative draw behind all scene geometry, as for distant ground.
+    r.viewport=true;r.far_depth=true;
+    for(int i=0;i<4;i++){
+        r.min_x=fminf(r.min_x,r.corners[i][0]);r.max_x=fmaxf(r.max_x,r.corners[i][0]);
+        r.min_z=fminf(r.min_z,r.corners[i][2]);r.max_z=fmaxf(r.max_z,r.corners[i][2]);
     }
     *out=r;return true;
 }

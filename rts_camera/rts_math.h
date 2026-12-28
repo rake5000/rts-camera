@@ -22,9 +22,9 @@ static inline float rts_wheel_zoom(float distance,float steps){
 static inline bool rts_adaptive_clip(const float eye[3],float pitch,float fov,
     float stock_min_height,const float *bounds,float *near_plane,float *far_plane){
     if(!isfinite(*near_plane)||!isfinite(*far_plane)||*near_plane<=0||
-        *far_plane<=0||!isfinite(pitch)||pitch < -90.001f||pitch>=0||
+        *far_plane<=0||!isfinite(pitch)||pitch < -90.001f||pitch>30.001f||
         !isfinite(fov)||fov<=1||fov>=170||
-        !isfinite(eye[0])||!isfinite(eye[1])||!isfinite(eye[2])||eye[1]<=0)return false;
+        !isfinite(eye[0])||!isfinite(eye[1])||!isfinite(eye[2])||eye[1]<0)return false;
     const float h=eye[1];
     // Match Free Camera: keep native near except below native minimum
     // height. Tilt alone must not trigger extra SSAO-affecting reductions.

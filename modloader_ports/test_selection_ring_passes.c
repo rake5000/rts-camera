@@ -86,23 +86,34 @@ int main(void){
   float tilted[16]={0,0,1,0, c,-s,0,10*s, s,c,0,-10*c, 0,0,0,1};
   assert(fog_fit_plane(tilted,p,0,2,2,&fit));
   assert(fit.min_x < -10&&fit.max_x>=2&&fit.min_z < -10&&fit.max_z>10&&!fit.far_depth);
-  // The upper rays miss the ground. Bound the visible plane at the far clip.
-  c=.3122499f;s=.95f;
-  float shallow[16]={0,0,1,0, c,-s,0,10*s, s,c,0,-10*c, 0,0,0,1};
-  assert(fog_fit_plane(shallow,p,0,2,2,&fit));
-  assert(fit.min_x < -100&&fit.min_x > -105&&fit.max_x==2);
-  assert(fit.min_z < -100&&fit.max_z > 100&&!fit.far_depth);
-  // A level camera still sees the ground in the lower half.
+  // Check actual projected coverage with horizon crossings, yaw,
+  // level view, and no ground anywhere in the visible frustum.
+  for(int angle=-25;angle<=30;angle++){
+   float rad=angle*.01745329252f,sp=sinf(rad),cp=cosf(rad);
+   float rotated[16]={0,0,-1,0, sp,cp,0,-10*cp, cp,-sp,0,10*sp, 0,0,0,1};
+   assert(fog_fit_plane(rotated,p,0,2,2,&fit)&&fit.viewport&&fit.far_depth);
+   for(int i=0;i<4;i++){
+    const float *pt=fit.corners[i];
+    float w=-cp*pt[0]+sp*(pt[1]-10);
+    assert(w>1&&w<100);
+    assert(fabsf(-pt[2]/w-((i==0||i==3)?-1.001f:1.001f))<1e-4f);
+    assert(fabsf(2*(sp*pt[0]+cp*(pt[1]-10))/w-(i<2?-1.001f:1.001f))<1e-4f);
+   }
+  }
   float level[16]={1,0,0,0, 0,1,0,-10, 0,0,1,0, 0,0,0,1};
-  assert(fog_fit_plane(level,p,0,2,2,&fit));
-  assert(fit.min_z < -100&&fit.min_z > -102&&fit.max_z==2&&!fit.far_depth);
-  assert(!fog_fit_plane(level,p,-200,2,2,&fit));
+  assert(fog_fit_plane(level,p,0,2,2,&fit)&&fit.viewport&&fit.far_depth);
+  assert(fabsf(fit.corners[0][1])<1e-5f&&fit.corners[2][1]>10);
+  assert(fog_fit_plane(level,p,-200,2,2,&fit)&&fit.viewport&&fit.far_depth);
   FogExteriorVertex exterior[4];
   for(int i=0;i<4;i++){
-   float z=i<2?-20.f:20.f;
-   exterior[i]=(FogExteriorVertex){1,-.01f,z,1.f/15,z/10,0xffffffffu};
+   float x=(i==0||i==3)?11.f:-11.f,z=i<2?-20.f:20.f;
+   exterior[i]=(FogExteriorVertex){x,-.01f,z,x/15,z/10,0xffffffffu};
   }
   assert(!fog_exterior_fit(exterior,v,p));
+  // All vertices in front, but one side does not reach the viewport edge.
+  FogExteriorVertex short_grid[4];memcpy(short_grid,exterior,sizeof exterior);
+  short_grid[0].x=1;
+  assert(fog_exterior_fit(short_grid,v,p));
   assert(fog_exterior_fit(exterior,level,p));
   // Every corner projects just outside its viewport corner, with
   // positive depth inside the clip range, including the two sky rays.
