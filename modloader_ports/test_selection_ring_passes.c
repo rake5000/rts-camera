@@ -260,8 +260,14 @@ int main(void){
   camera_bindings[i].key=VK_F1+i;
   camera_bindings[i].selected_key=VK_F1+i;
  }
+ // Normalize previously saved unrestricted angles and retain steeper limits.
+ assert(HIGHEST_ANGLE_LIMIT==-25);
+ highest_look_angle=30;normalize_view_limits();assert(highest_look_angle==-25);
+ highest_look_angle=5;normalize_view_limits();assert(highest_look_angle==-25);
+ highest_look_angle=-45;normalize_view_limits();assert(highest_look_angle==-45);
  assert(register_camera_reset());
  reset_camera_options(NULL,NULL);
+ assert(highest_look_angle==-25);
  assert(!fog_diagnostics&&!capture_render_stages);
  assert(reset_shortcut_matches(VK_HOME,false,false,true));
  assert(free_zoom_min==0&&free_zoom_max==180&&smooth_replay_camera&&!fixed_ring_size);

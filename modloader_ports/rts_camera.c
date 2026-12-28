@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.90-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.91-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -65,7 +65,7 @@ static float saved_yaw,saved_pitch;
 static const float locked_pitch=-90.0f;
 static float stock_min_height;
 enum { FREE_ZOOM_MIN_DEFAULT=0, FREE_ZOOM_MAX_DEFAULT=180, FREE_ZOOM_MAX_MINIMUM=3 };
-enum { MIN_HEIGHT_DEFAULT=2, PIVOT_HEIGHT_DEFAULT=2, HIGHEST_ANGLE_DEFAULT=5, HIGHEST_ANGLE_LIMIT=30 };
+enum { MIN_HEIGHT_DEFAULT=2, PIVOT_HEIGHT_DEFAULT=2, HIGHEST_ANGLE_LIMIT=-25, HIGHEST_ANGLE_DEFAULT=HIGHEST_ANGLE_LIMIT };
 static int min_camera_height=MIN_HEIGHT_DEFAULT;
 static float orbit_pivot_height=PIVOT_HEIGHT_DEFAULT;
 static int highest_look_angle=HIGHEST_ANGLE_DEFAULT;
@@ -522,6 +522,8 @@ static bool camera_prepare(void *object){
     }else {contact_pan=false;release_drag();turn_duration=0;pan_velocity_x=pan_velocity_z=0;reset_replay_velocity();target_yaw=yaw;target_zoom=zoom;}
     uintptr_t camera=client+camera_offset;
     enforce_zoom_limits();
+    // Replay easing, contact framing and saved views can bypass the drag target.
+    pitch=rts_clamp_pitch(pitch,(float)highest_look_angle);
     if(locked_view&&turn_duration==0)pitch=locked_pitch;
     put_pose(camera);return true;
 }
@@ -784,7 +786,7 @@ static bool register_free_zoom(void){
     option.value=&orbit_pivot_height;option.type=DK2ML_OPTION_FLOAT;option.max=2.5f;option.format="%.1f m";
     if(api->AddOption(&option)!=DK2ML_OK)return false;
     option.label=angle_label;option.type=DK2ML_OPTION_INT;
-    option.tooltip="How far up you can tilt. 0 degrees is level with the ground. Negative looks down, positive looks up. Default: 5 degrees.";
+    option.tooltip="Limit the shallowest camera angle. The default is -25 degrees. Choose -90 degrees for a straight-down view.";
     option.value=&highest_look_angle;option.min=-90;option.max=HIGHEST_ANGLE_LIMIT;option.format="%+d deg";
     return api->AddOption(&option)==DK2ML_OK;
 }
@@ -1207,7 +1209,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.90-dev");
+    api->Log("Tactical Orbit Camera 1.0.91-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
