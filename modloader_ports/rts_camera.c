@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.103", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.104-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -111,7 +111,7 @@ static bool smooth_replay_camera=true,drag_settling;
 // Session only. Capture the next complete scene after the player opts in.
 static float drag_settle_elapsed;
 static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
-static float pitch,tilt_offset,initial_yaw,initial_tilt_offset,camera_fov;
+static float pitch,tilt_offset,initial_yaw,initial_zoom,initial_tilt_offset,camera_fov;
 static float pan_velocity_x,pan_velocity_z;
 static float replay_zoom_velocity,replay_yaw_velocity,replay_pitch_velocity;
 static float tracking_velocity_x,tracking_velocity_z;
@@ -231,7 +231,7 @@ static bool activate(HWND window){
     contact_pan=false;
     precision_pan=false;
     turn_duration=0;
-    initial_yaw=yaw;
+    initial_yaw=yaw;initial_zoom=zoom;
     owner=client;map_owner=map;active=true;
     QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&last_counter);
     log_text(3,"Tactical Orbit Camera: active; zoom-linked tilt and ground-plane panning.");
@@ -404,6 +404,7 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             cancel_contact_framing();
             release_drag();pan_velocity_x=pan_velocity_z=0;
             target_yaw=initial_yaw;tilt_offset=initial_tilt_offset;
+            target_zoom=initial_zoom;replay_zoom_velocity=0;
             start_turn(rts_wrap(target_yaw-yaw),smooth_replay_active()?2.0f:1.0f,true,0);
             swallowed[wp]=true;return 0;
         }
@@ -1440,7 +1441,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.103");
+    api->Log("Tactical Orbit Camera 1.0.104-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
