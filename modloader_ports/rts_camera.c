@@ -55,11 +55,11 @@ static struct CameraBinding {
     [CAMERA_PAN_RIGHT]={L"PanRightKey","Pan right","Default: D. Use the precision pan modifier to slow down.",'D',0,0},
     [CAMERA_RESET_ORIENTATION]={L"ResetOrientationKey","Reset orientation key","Default: Home. Choose the modifier separately.",VK_HOME,0,0},
 };
-enum { RESET_MOD_SHIFT=1, RESET_MOD_CTRL=2, RESET_MOD_ALT=4 };
+enum { RESET_MOD_NONE=0, RESET_MOD_SHIFT=1, RESET_MOD_CTRL=2, RESET_MOD_ALT=4 };
 static const char *const reset_modifier_choices[]={
     "None","Shift","Ctrl","Ctrl+Shift","Alt","Alt+Shift","Ctrl+Alt","Ctrl+Alt+Shift"
 };
-static int reset_modifier=RESET_MOD_ALT;
+static int reset_modifier=RESET_MOD_NONE;
 static const char *const hold_choices[]={"Shift","Ctrl","Alt"};
 static const int hold_keys[]={VK_SHIFT,VK_CONTROL,VK_MENU};
 typedef struct {
@@ -1202,14 +1202,14 @@ static bool register_camera_keys(void){
     }
     const int choice_count=sizeof reset_modifier_choices/sizeof reset_modifier_choices[0];
     if(settings_path[0]){
-        unsigned saved=GetPrivateProfileIntW(L"Camera",L"ResetOrientationModifier",RESET_MOD_ALT,settings_path);
-        reset_modifier=saved<(unsigned)choice_count?(int)saved:RESET_MOD_ALT;
+        unsigned saved=GetPrivateProfileIntW(L"Camera",L"ResetOrientationModifier",RESET_MOD_NONE,settings_path);
+        reset_modifier=saved<(unsigned)choice_count?(int)saved:RESET_MOD_NONE;
     }
     DK2ML_Option modifier={0};
     modifier.structSize=sizeof modifier;
     modifier.type=DK2ML_OPTION_CHOICE;
     modifier.label="Reset orientation modifier";
-    modifier.tooltip="Choose which modifiers must be held with the reset key. Default: Alt.";
+    modifier.tooltip="Choose which modifiers must be held with the reset key. Default: None.";
     modifier.value=&reset_modifier;
     modifier.choices=reset_modifier_choices;
     modifier.choiceCount=choice_count;
@@ -1241,7 +1241,7 @@ static void reset_camera_settings(void){
         binding->selected_key=binding->key=binding->default_key;
         save_camera_shortcut(binding->ini_key,binding->key);
     }
-    reset_modifier=RESET_MOD_ALT;
+    reset_modifier=RESET_MOD_NONE;
     reset_modifier_changed(NULL,NULL);
 
     smooth_replay_camera=true;
