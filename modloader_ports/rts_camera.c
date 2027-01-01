@@ -47,8 +47,8 @@ static struct CameraBinding {
     int default_key, key, selected_key;
 } camera_bindings[CAMERA_HOTKEY_COUNT]={
     [CAMERA_SWITCH_VIEW]={L"ToggleKey","Toggle top-down view","Look straight down to place waypoints precisely. Snaps to the nearest 90-degree step from the starting heading. Press again to return to free view. Default: Caps Lock.",VK_CAPITAL,0,0},
-    [CAMERA_TURN_LEFT]={L"TurnLeftKey","Turn left 45 degrees","Default: Q. Use the faster turn modifier to accelerate.",'Q',0,0},
-    [CAMERA_TURN_RIGHT]={L"TurnRightKey","Turn right 45 degrees","Default: E. Use the faster turn modifier to accelerate.",'E',0,0},
+    [CAMERA_TURN_LEFT]={L"TurnLeftKey","Turn left","Turns 45 degrees in free view or 90 degrees in top-down view. Default: Q. Use the faster turn modifier to accelerate.",'Q',0,0},
+    [CAMERA_TURN_RIGHT]={L"TurnRightKey","Turn right","Turns 45 degrees in free view or 90 degrees in top-down view. Default: E. Use the faster turn modifier to accelerate.",'E',0,0},
     [CAMERA_PAN_FORWARD]={L"PanForwardKey","Pan forward","Default: W. Use the precision pan modifier to slow down.",'W',0,0},
     [CAMERA_PAN_LEFT]={L"PanLeftKey","Pan left","Default: A. Use the precision pan modifier to slow down.",'A',0,0},
     [CAMERA_PAN_BACKWARD]={L"PanBackwardKey","Pan backward","Default: S. Use the precision pan modifier to slow down.",'S',0,0},
@@ -408,11 +408,12 @@ static LRESULT rts_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
             swallowed[wp]=true;return 0;
         }
         bool turn_left=camera_key_matches(CAMERA_TURN_LEFT,wp);
-        if(!locked_view&&key_down&&(turn_left||camera_key_matches(CAMERA_TURN_RIGHT,wp))&&turn_allowed(shift,control,alt)&&
+        if(key_down&&(turn_left||camera_key_matches(CAMERA_TURN_RIGHT,wp))&&turn_allowed(shift,control,alt)&&
             !(lp&((LPARAM)1<<30))&&activate(window)){
             cancel_contact_framing();
             drag_settling=false;
-            float step=turn_left?-45.0f:45.0f;
+            float step=locked_view?90.0f:45.0f;
+            if(turn_left)step=-step;
             float remaining=turn_duration>0?turn_remaining:rts_wrap(target_yaw-yaw);
             float delta=remaining+step;
             bool replay=smooth_replay_active();
