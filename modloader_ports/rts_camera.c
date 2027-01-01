@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.101-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.102-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -896,6 +896,13 @@ static void letter_batch_post(DK2ML_Regs *regs, void *user) {
     (void)user;
     inside_letter_batch = regs->scratch[0] != 0;
 }
+// BatchSelectionCircles shares this quad with human and waypoint markers.
+static bool grenade_placement_quad(const DK2ML_Regs *regs, uintptr_t return_address) {
+    if (return_address != image + 0x1871d6) return false;
+    uintptr_t entity = regs->r14 ? regs->r14 : regs->r12;
+    uintptr_t vtable;
+    return read_at(entity, &vtable, sizeof(vtable)) && vtable == image + 0x7f6bd8;
+}
 static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     (void)user;
     regs->scratch[0] = 0;
@@ -903,16 +910,17 @@ static int letter_quad_pre(DK2ML_Regs *regs, void *user) {
     unsigned char dirty = 0;
     uintptr_t object = (uintptr_t)DK2ML_Arg(regs, 0);
     bool action_glyph = regs->stack && upright_action_glyph((uintptr_t)regs->stack[0] - image, camera_116?CAMERA_BUILD_116:camera_114b?CAMERA_BUILD_114_B:camera_114?CAMERA_BUILD_114_A:camera_113?113:112);
-    if (active && fixed_ring_size && !action_glyph && is_trooper_ring(object)) {
+    uintptr_t return_address = regs->stack ? (uintptr_t)regs->stack[0] : 0;
+    bool grenade_marker = active && camera_116 && grenade_placement_quad(regs, return_address);
+    if (active && fixed_ring_size && !action_glyph && !grenade_marker && is_trooper_ring(object)) {
         regs->scratch[0] = object;
         regs->scratch[2] = 1;
         unsigned char needs_update = 1;
         write_at(object + render_dirty_offset, &needs_update, 1);
         return DK2ML_CALL_ORIGINAL;
     }
-    // The 1.16 LOF warning glyph is the square draw after the blocker line.
-    if (active && camera_116 && regs->stack &&
-        (uintptr_t)regs->stack[0] == image + 0x184b44) {
+    // The LOF warning and grenade placement marker both face the camera.
+    if (active && camera_116 && (grenade_marker || return_address == image + 0x184b44)) {
         const float radians = 0.017453292519943295f;
         float heading = yaw * radians;
         float inclination = pitch * radians;
@@ -1336,6 +1344,9 @@ static bool verify_native_image(const DK2ML_API *loader){
     static const NativeSite sites_116[]={
         {0x132e7f,5,{0xe8,0x2c,0x83,0x12,0x00}},
         {0x185407,5,{0xe8,0x34,0xb2,0x04,0x00}},
+        {0x186f3a,7,{0x48,0x3b,0x05,0xdf,0x03,0xf9,0x00}},
+        {0x187129,7,{0x48,0x3b,0x05,0xf0,0x01,0xf9,0x00}},
+        {0x1871d1,5,{0xe8,0x6a,0x94,0x04,0x00}},
         {0x18a85e,5,{0xe8,0xdd,0x5d,0x04,0x00}},
         {0x18b60f,5,{0xe8,0xdc,0xbc,0xff,0xff}},
         {0x18b77c,5,{0xe8,0x6f,0xbb,0xff,0xff}},
@@ -1437,7 +1448,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.101-dev");
+    api->Log("Tactical Orbit Camera 1.0.102-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
