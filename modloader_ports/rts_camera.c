@@ -878,8 +878,8 @@ static void camera_settings_heading(const char *label);
 static void draw_camera_settings(void) {
     camera_settings_heading("Display and replay");
     if(imgui_checkbox("Smooth replay camera",&smooth_replay_camera))replay_smoothing_changed(NULL,NULL);
-    if(imgui_checkbox("Fixed world-size selection ring",&fixed_ring_size))ring_size_changed(NULL,NULL);
-    if (imgui_checkbox("Show ring and hover center at path end", &path_end_ring_texture))
+    if(imgui_checkbox("Fixed trooper ring size on the ground",&fixed_ring_size))ring_size_changed(NULL,NULL);
+    if (imgui_checkbox("Show trooper ring at path end", &path_end_ring_texture))
         path_end_texture_changed(NULL, NULL);
     draw_camera_keys();
 }
@@ -982,16 +982,16 @@ static bool install_upright_icons(void) {
     DK2ML_Option ring={0};
     ring.structSize=sizeof ring;
     ring.type=DK2ML_OPTION_BOOL;
-    ring.label="Fixed world-size selection ring";
-    ring.tooltip="Keep selected, unselected and highlighted trooper rings and path endpoints at the same fixed ground diameter.";
+    ring.label="Fixed trooper ring size on the ground";
+    ring.tooltip="Prevent rings from becoming bigger as you zoom out. Preview how much space they will occupy at any zoom level.";
     ring.value=&fixed_ring_size;
     ring.onChange=ring_size_changed;
     if(api->AddOption(&ring)!=DK2ML_OK)return false;
     DK2ML_Option path_end = {0};
     path_end.structSize = sizeof(path_end);
     path_end.type = DK2ML_OPTION_BOOL;
-    path_end.label = "Show ring and hover center at path end";
-    path_end.tooltip = "Show the trooper ring with a small waypoint hover marker in the center.";
+    path_end.label = "Show trooper ring at path end";
+    path_end.tooltip = "The path ends with a full-size trooper ring and small center marker.";
     path_end.value = &path_end_ring_texture;
     path_end.onChange = path_end_texture_changed;
     if (api->AddOption(&path_end) != DK2ML_OK) return false;
