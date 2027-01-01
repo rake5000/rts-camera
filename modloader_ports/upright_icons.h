@@ -14,13 +14,14 @@ static inline unsigned camera_native_variant(uint32_t timestamp,uint32_t image_s
 }
 // A-D, wait for clear, and the non-directional hold hand (WAIT_IN_PLACE).
 static inline bool upright_gocode(unsigned code) { return code>=1&&code<=6; }
-// The call following the waypoint bracket draws the action-icon texture.
+// The call following the waypoint bracket draws the action glyph.
+// DK2 1.16 also copies that glyph onto the grenade landing point.
 static inline bool upright_action_glyph(uintptr_t return_rva, unsigned version) {
     return (version==112 && return_rva==0x16fecf) ||
            (version==113 && return_rva==0x17a8dd) ||
            (version==CAMERA_BUILD_114_A && return_rva==0x17aa0d) ||
            (version==CAMERA_BUILD_114_B && return_rva==0x16f64b) ||
-           (version==CAMERA_BUILD_116 && return_rva==0x18a863);
+           (version==CAMERA_BUILD_116 && (return_rva==0x18a863 || return_rva==0x18ab1c));
 }
 static inline void upright_scale_probe(float degrees, float probe[3]) {
     float angle = degrees * 0.017453292519943295f;
