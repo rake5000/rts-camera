@@ -33,6 +33,9 @@ if ($Symtest) {
 $package = Join-Path $output 'package'
 New-Item -ItemType Directory -Force -Path $package | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mod.xml') -Destination $package -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $package -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'PolyForm-Noncommercial-1.0.0.txt') -Destination $package -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'enemy_autopause/sdk/LICENSE') -Destination (Join-Path $package 'LICENSE-Modloader-SDK.txt') -Force
 
 $settingsAssets = @(
  'gui/toc_replay_settings.xml',
