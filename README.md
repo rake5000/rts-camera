@@ -6,7 +6,7 @@ Fluid RTS-style free camera controls for Door Kickers 2, improved rendering at c
 
 ## Features
 
-- Smooth ground-relative panning, orbit, tilt and zoom.
+- Smooth ground-relative panning, orbit, tilt and zoom. Edge scrolling follows the game's fullscreen and mouse-lock behavior.
 - Free and straight-down camera modes share a 3–240 m zoom range; switching modes preserves zoom. The top-down view snaps to the nearest 90° orientation.
 - Fixed world-size trooper rings and optional full-size rings at path ends show the space troopers will occupy when planning. These two options can be toggled independently.
 - Corrected shadows, fog, ambient occlusion (SSAO) and camera-aware UI elements. Trooper status icons are positioned at their feet for better readability.

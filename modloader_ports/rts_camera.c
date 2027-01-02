@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.104-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.105-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -113,6 +113,8 @@ static float drag_settle_elapsed;
 static float anchor_x,anchor_z,yaw,target_yaw,zoom,target_zoom,drag_ground[2];
 static float pitch,tilt_offset,initial_yaw,initial_zoom,initial_tilt_offset,camera_fov;
 static float pan_velocity_x,pan_velocity_z;
+// One native edge-scroll sample, consumed once by the next camera update.
+static float edge_scroll_forward,edge_scroll_right;
 static float replay_zoom_velocity,replay_yaw_velocity,replay_pitch_velocity;
 static float tracking_velocity_x,tracking_velocity_z;
 static float applied_near,applied_far;
@@ -187,10 +189,12 @@ static void reset_replay_velocity(void){
 }
 static void release_drag(void){
     panning=rotating=false;drag_settling=false;
+    edge_scroll_forward=edge_scroll_right=0;
     if(GetCapture()==hooked_window)ReleaseCapture();
 }
 static void suspend_camera(void){
     active=false;
+    edge_scroll_forward=edge_scroll_right=0;
     applied_projection=false;
     if(panning||rotating)release_drag();
     drag_settling=false;
@@ -228,6 +232,7 @@ static bool activate(HWND window){
     enforce_zoom_limits();
     tilt_offset=pitch-rts_pitch(zoom);initial_tilt_offset=tilt_offset;
     pan_velocity_x=pan_velocity_z=0;
+    edge_scroll_forward=edge_scroll_right=0;
     contact_pan=false;
     precision_pan=false;
     turn_duration=0;
@@ -441,6 +446,44 @@ static bool camera_key_held(CameraHotkey action){
     int key=camera_bindings[action].key;
     return key>0&&down(key);
 }
+// The stock routine decides whether and where the mouse may edge-scroll.
+// Observe its additive X/Z impulse rather than reimplementing display mode,
+// cursor lock, edge thresholds or native input suppression. Do not copy
+// stock middle-drag impulses into TOC's independent ground dragging.
+static int edge_scroll_pre(DK2ML_Regs *regs,void *user){
+    (void)user;
+    regs->scratch[0]=0;
+    edge_scroll_forward=edge_scroll_right=0;
+    uintptr_t client,map;
+    float before[3];
+    if(active&&!panning&&!rotating&&!down(VK_MBUTTON)&&
+       context(&client,&map)&&client==owner&&map==map_owner&&
+       read_at(client+camera_offset,before,sizeof before)){
+        regs->scratch[0]=client;
+        memcpy(&regs->scratch[1],before,sizeof before);
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+static void edge_scroll_post(DK2ML_Regs *regs,void *user){
+    (void)user;
+    uintptr_t client=(uintptr_t)regs->scratch[0],current,map;
+    float before[3],after[3];
+    if(!client||!active||client!=owner||panning||rotating||
+       !context(&current,&map)||current!=client||map!=map_owner||
+       !read_at(client+camera_offset,after,sizeof after))return;
+    memcpy(before,&regs->scratch[1],sizeof before);
+    // Stock edge pan: right = +X, top = +Z. Convert to screen-relative
+    // direction, then let TOC's own velocity and current yaw do the panning.
+    edge_scroll_right=rts_edge_axis(after[0]-before[0]);
+    edge_scroll_forward=rts_edge_axis(after[2]-before[2]);
+}
+static void install_edge_scroll(void){
+    void *fn=api->ResolveSymbol("GameInput::UpdateMouseScrollPan");
+    if(fn&&api->CreateSafeHook(fn,edge_scroll_pre,edge_scroll_post,NULL)==DK2ML_OK&&
+       api->EnableHook(fn)==DK2ML_OK){
+        api->Log("TOC: native edge scrolling ready.");
+    }else api->Log("TOC: native edge scrolling unavailable; other camera controls unchanged.");
+}
 static void put_pose(uintptr_t camera){
     float eye[3],angles[3]={pitch,yaw,0},zero[3]={0};unsigned char off=0;
     uint64_t no_targets=0;camera_eye(eye);
@@ -461,6 +504,8 @@ static bool camera_prepare(void *object){
     const bool replay=smooth_replay_active();
     enforce_zoom_limits();
     if(!replay)reset_replay_velocity();
+    float edge_forward=edge_scroll_forward,edge_right=edge_scroll_right;
+    edge_scroll_forward=edge_scroll_right=0;
     if(input_allowed(hooked_window)){
         bool can_pan=pan_allowed(down(VK_CONTROL));
         bool pan_forward=can_pan&&camera_key_held(CAMERA_PAN_FORWARD);
@@ -468,8 +513,10 @@ static bool camera_prepare(void *object){
         bool pan_backward=can_pan&&camera_key_held(CAMERA_PAN_BACKWARD);
         bool pan_right=can_pan&&camera_key_held(CAMERA_PAN_RIGHT);
         bool keyboard_pan=pan_forward||pan_left||pan_backward||pan_right;
-        if(keyboard_pan)drag_settling=false;
-        bool manual_pan=panning||drag_settling||keyboard_pan;
+        bool edge_pan=!panning&&!rotating&&!down(VK_MBUTTON)&&(edge_forward!=0||edge_right!=0);
+        if(!edge_pan)edge_forward=edge_right=0;
+        if(keyboard_pan||edge_pan)drag_settling=false;
+        bool manual_pan=panning||drag_settling||keyboard_pan||edge_pan;
         if(manual_pan||rotating)contact_pan=false;
         float track_x,track_z;
         if(!manual_pan&&!contact_pan&&crd_pan_target(&track_x,&track_z)){
@@ -479,10 +526,10 @@ static bool camera_prepare(void *object){
                 rts_ease(anchor_z,track_z,elapsed);
         }else tracking_velocity_x=tracking_velocity_z=0;
         if(rotating&&!down(hold_keys[orbit.value]))release_drag();
-        if(!panning&&can_pan){
-            float forward=(float)(pan_forward-pan_backward);
-            float right=(float)(pan_right-pan_left);
-            if(forward!=0||right!=0)precision_pan=down(hold_keys[fine_pan.value]);
+        if(!panning&&(can_pan||edge_pan)){
+            float forward=rts_pan_axis((float)(pan_forward-pan_backward),edge_forward);
+            float right=rts_pan_axis((float)(pan_right-pan_left),edge_right);
+            if(forward!=0||right!=0)precision_pan=keyboard_pan&&down(hold_keys[fine_pan.value]);
             float speed=1.25f*fmaxf(8,fminf(80,zoom*0.5f));
             float target_x=0,target_z=0;
             rts_pan(&target_x,&target_z,yaw,forward,right,speed*(precision_pan?0.4f:1.0f));
@@ -1436,12 +1483,13 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         !hook_named("GameClient::Render", native_rva(0x184cb0,0x18e750,0x18eb40,0x184e00,0x1a2ba0), locked_render_pre, NULL) ||
         api->Subscribe(DK2ML_EVENT_FRAME, frame, NULL) != DK2ML_OK) {loader->Log("Camera initialization failed: option, hook or frame registration");return 1;}
     register_settings_menu();
+    install_edge_scroll();
     if(camera_116&&api->Subscribe(DK2ML_EVENT_PLUGINS_LOADED,render_plugins_loaded,NULL)!=DK2ML_OK){
         api->Log("TOC CRD: discovery unavailable; standalone camera unchanged.");
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.104-dev");
+    api->Log("Tactical Orbit Camera 1.0.105-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }
