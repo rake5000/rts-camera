@@ -28,7 +28,7 @@ Fluid RTS-style free camera controls for Door Kickers 2, improved rendering at c
 | Q / E | Rotate 45° in free view or 90° in top-down view |
 | Shift + Q / E | Faster rotation |
 | Caps Lock | Toggle top-down view |
-| Home | Reset camera orientation (free view) |
+| Home | Reset camera orientation and starting zoom (free view) |
 
 Repeated presses in the same direction accelerate turns. The orbit, faster-turn and precision-pan modifiers can be configured independently. Use **Reset Settings** to restore the defaults.
 
