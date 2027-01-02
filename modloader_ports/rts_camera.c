@@ -19,7 +19,7 @@ static uintptr_t native_rva(uintptr_t v112,uintptr_t v113,uintptr_t v114a,uintpt
     return camera_116?v116:camera_114b?v114b:camera_114?v114a:camera_113?v113:v112;
 }
 #include "port_common.h"
-DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.105-dev", "Rake5000", "", 116);
+DK2ML_PLUGIN_MANIFEST(3, "Tactical Orbit Camera", "1.0.106-dev", "Rake5000", "", 116);
 typedef void (*view_fn)(void*);
 typedef void (*projection_fn)(void*,float,float,float,float,float);
 static view_fn update_view_matrix;
@@ -472,10 +472,10 @@ static void edge_scroll_post(DK2ML_Regs *regs,void *user){
        !context(&current,&map)||current!=client||map!=map_owner||
        !read_at(client+camera_offset,after,sizeof after))return;
     memcpy(before,&regs->scratch[1],sizeof before);
-    // Stock edge pan: right = +X, top = +Z. Convert to screen-relative
+    // Stock edge pan: right = +X, top = -Z. Convert to screen-relative
     // direction, then let TOC's own velocity and current yaw do the panning.
     edge_scroll_right=rts_edge_axis(after[0]-before[0]);
-    edge_scroll_forward=rts_edge_axis(after[2]-before[2]);
+    edge_scroll_forward=rts_edge_forward(after[2]-before[2]);
 }
 static void install_edge_scroll(void){
     void *fn=api->ResolveSymbol("GameInput::UpdateMouseScrollPan");
@@ -1489,7 +1489,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API *loader, const DK2ML_PluginInf
         install_ao_rendering();
     }
     install_fog_coverage();
-    api->Log("Tactical Orbit Camera 1.0.105-dev");
+    api->Log("Tactical Orbit Camera 1.0.106-dev");
     api->Log("Ready: Tactical Orbit Camera controls and contact-pan integration on %u.",version);
     return 0;
 }

@@ -154,6 +154,10 @@ static inline void rts_pose(float x,float z,float yaw,float distance,float eye[3
 static inline float rts_edge_axis(float delta){
     return isfinite(delta)?(float)((delta>0)-(delta<0)):0;
 }
+// A top-edge impulse decreases native Z; TOC forward is positive.
+static inline float rts_edge_forward(float native_z_delta){
+    return rts_edge_axis(-native_z_delta);
+}
 // Combining mouse and key pan must not double the speed of either axis.
 static inline float rts_pan_axis(float keyboard,float edge){
     return fmaxf(-1.0f,fminf(1.0f,keyboard+edge));

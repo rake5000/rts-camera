@@ -210,17 +210,18 @@ int main(void){
     float x=10,z=20,old_height=eye[1];rts_pan(&x,&z,90,1,0,5);
     assert(near(x,5)&&near(z,20));rts_pose(x,z,90,60,eye);assert(near(eye[1],old_height));
     x=z=0;rts_pan(&x,&z,0,1,1,10);assert(near(sqrtf(x*x+z*z),10));
-    // Stock edge impulses use positive X for right, positive Z for forward.
+    // Stock edge impulses use positive X for right, negative Z for forward.
     assert(rts_edge_axis(0)==0&&rts_edge_axis(NAN)==0&&rts_edge_axis(INFINITY)==0);
     assert(rts_edge_axis(.01f)==1&&rts_edge_axis(-4)==-1);
+    assert(rts_edge_forward(-.01f)==1&&rts_edge_forward(4)==-1&&rts_edge_forward(0)==0&&rts_edge_forward(NAN)==0);
     assert(rts_pan_axis(1,1)==1&&rts_pan_axis(-1,-1)==-1&&rts_pan_axis(1,-1)==0);
     for(int angle=-180;angle<=180;angle+=45){
         float edge_x=0,edge_z=0,key_x=0,key_z=0;
-        rts_pan(&edge_x,&edge_z,(float)angle,rts_edge_axis(2.5f),rts_edge_axis(.5f),10);
+        rts_pan(&edge_x,&edge_z,(float)angle,rts_edge_forward(-2.5f),rts_edge_axis(.5f),10);
         rts_pan(&key_x,&key_z,(float)angle,1,1,10);
         assert(near(edge_x,key_x)&&near(edge_z,key_z)&&near(hypotf(edge_x,edge_z),10));
         edge_x=edge_z=key_x=key_z=0;
-        rts_pan(&edge_x,&edge_z,(float)angle,rts_edge_axis(-.1f),rts_edge_axis(-1),10);
+        rts_pan(&edge_x,&edge_z,(float)angle,rts_edge_forward(.1f),rts_edge_axis(-1),10);
         rts_pan(&key_x,&key_z,(float)angle,-1,-1,10);
         assert(near(edge_x,key_x)&&near(edge_z,key_z));
     }
